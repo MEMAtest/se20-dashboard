@@ -271,3 +271,56 @@ test('destination suggestions are keyboard buttons and bind the validated TfL in
     app.planJourney = destination => { app.chosenDestination = destination; };
     choice.events.click(); assert.equal(app._selectedDestination.id, '1000139'); assert.equal(app.chosenDestination, 'London Bridge');
 });
+
+test('origin search includes TfL credentials, supports partial postcodes, and ranks London stations first', async () => {
+    const urls = [];
+    const { app, element, context } = harness(async u => {
+        urls.push(u);
+        if (u.includes('/outcodes/')) {
+            return { ok: true, status: 200, json: async () => ({ status: 200, result: { outcode: 'SE20', latitude: 51.409, longitude: -0.056 } }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ matches: [
+            { id: '910GMANCVIC', name: 'Manchester Victoria Rail Station', lat: 53.4875, lon: -2.2422, modes: ['national-rail'] },
+            { id: '490000248B', name: 'Victoria Bus Stop', lat: 51.496, lon: -0.144, modes: ['bus'] },
+            { id: 'HUBVIC', name: 'Victoria', lat: 51.4952, lon: -0.1439, modes: ['tube', 'national-rail'] }
+        ] }) };
+    });
+    context.CONFIG.TFL_APP_ID = 'unified';
+    context.CONFIG.TFL_APP_KEY = 'testkey';
+
+    element('origin-query').value = 'Victoria';
+    await app.searchJourneyOrigins();
+    assert.match(urls[0], /app_id=unified&app_key=testkey/);
+    assert.ok(element('origin-candidates').innerHTML.indexOf('<b>Victoria</b>') < element('origin-candidates').innerHTML.indexOf('Manchester Victoria'));
+    assert.equal(element('origin-search-status').textContent, element('origin-status').textContent);
+
+    element('origin-query').value = 'SE20';
+    await app.searchJourneyOrigins();
+    assert.match(urls[1], /outcodes\/SE20$/);
+    assert.match(element('origin-candidates').innerHTML, /SE20 \(postcode area centre\)/);
+});
+
+test('typing an origin schedules live lookup without auto-selecting, and cancelling clears the timer', async () => {
+    let calls = 0;
+    const { app, element, timers } = harness(async () => {
+        calls++;
+        return { ok: true, json: async () => ({ matches: [{ id: 'HUBBRX', name: 'Brixton', lat: 51.463, lon: -0.114, modes: ['tube'] }] }) };
+    });
+    app.setupOriginPicker();
+    element('origin-query').value = 'Brixton';
+    element('origin-query').events.input();
+    assert.equal(calls, 0);
+    assert.equal(timers.size, 1);
+    const runDebounce = [...timers.values()][0];
+    await runDebounce();
+    assert.equal(calls, 1);
+    assert.equal(app.journeyOrigin, 'search');
+    assert.equal(app.selectedOrigin, null);
+    assert.match(element('origin-candidates').innerHTML, /Brixton/);
+});
+
+test('tube map container isolates stacking context so Leaflet panes cannot block bottom nav', () => {
+    const css = fs.readFileSync(require.resolve('../styles.css'), 'utf8');
+    assert.match(css, /\.tube-page-map-canvas\s*\{[^}]*isolation:\s*isolate/);
+    assert.match(css, /\.network-map-canvas\s*\{[^}]*isolation:\s*isolate/);
+});

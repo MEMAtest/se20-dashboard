@@ -76,7 +76,7 @@
                             <div class="ri-row">
                                 <span class="ri-dot to"></span>
                                 <label class="ri-caption" for="destination-input">To</label>
-                                <input type="text" id="destination-input" placeholder="Search destination…" autocomplete="off">
+                                <input type="text" id="destination-input" placeholder="Search destination…" autocomplete="off" enterkeyhint="search" autocorrect="off" autocapitalize="none" spellcheck="false">
                                 <button class="ri-clear" id="destination-clear" aria-label="Clear" style="display:none;">&times;</button>
                             </div>
                             <div class="autocomplete-dropdown" id="autocomplete-dropdown"></div>
@@ -97,8 +97,9 @@
                         <div id="origin-saved" class="origin-presets"></div>
                         <form id="origin-search-form">
                             <label for="origin-query">Station or full UK postcode</label>
-                            <div class="origin-search-row"><input id="origin-query" type="search" placeholder="e.g. London Bridge or SE20 7UA" autocomplete="off" maxlength="100"><button type="submit">Search</button></div>
+                            <div class="origin-search-row"><input id="origin-query" type="search" placeholder="e.g. London Bridge or SE20 7UA" autocomplete="off" enterkeyhint="search" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="100"><button type="submit" id="origin-search-btn">Search</button></div>
                         </form>
+                        <p id="origin-search-status" class="origin-search-status" role="status" aria-live="polite"></p>
                         <div id="origin-candidates" class="origin-candidates"></div>
                         <p class="origin-note">Choose a station result or confirm the postcode centre. This does not change your saved Home. Phone coordinates are sent to TfL for location-based journeys; no background tracking. TfL journey coverage is not a UK-wide guarantee.</p>
                     </div>
@@ -184,7 +185,7 @@
                 <!-- Search any station / stop -->
                 <div class="station-search">
                     <span class="ss-icon">🔍</span>
-                    <input type="text" id="station-search-input" placeholder="Search any station or stop…" autocomplete="off">
+                    <input type="text" id="station-search-input" placeholder="Search any station or stop…" autocomplete="off" enterkeyhint="search" autocorrect="off" autocapitalize="none" spellcheck="false">
                     <button class="ri-clear" id="station-search-clear" aria-label="Clear" style="display:none;">&times;</button>
                     <div class="autocomplete-dropdown" id="station-search-dropdown"></div>
                 </div>

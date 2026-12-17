@@ -2322,41 +2322,63 @@ class PengeDash {
         if (!input || !dropdown) return;
 
         let timer = null;
-        const hide = () => { dropdown.classList.remove('visible'); dropdown.innerHTML = ''; };
+        let revision = 0;
+        const hide = () => { clearTimeout(timer); revision += 1; dropdown.classList.remove('visible'); dropdown.innerHTML = ''; };
+
+        const runSearch = async (q) => {
+            const myRev = ++revision;
+            try {
+                let url = `https://api.tfl.gov.uk/StopPoint/Search?query=${encodeURIComponent(q)}&modes=tube,bus,national-rail,overground,dlr,elizabeth-line,tram&maxResults=6`;
+                if (CONFIG.TFL_APP_KEY) url += `&app_id=${CONFIG.TFL_APP_ID}&app_key=${CONFIG.TFL_APP_KEY}`;
+                const data = await fetch(url).then(r => r.json());
+                if (myRev !== revision || input.value.trim() !== q) return;
+                const matches = (data.matches || []).filter(m => m.id);
+                if (!matches.length) {
+                    dropdown.innerHTML = '<div class="autocomplete-item autocomplete-empty">No matching station or stop.</div>';
+                    dropdown.classList.add('visible');
+                    return;
+                }
+                const icons = { tube: '🚇', bus: '🚌', 'national-rail': '🚂', overground: '🚆', dlr: '🚈', 'elizabeth-line': '🟣', tram: '🚊' };
+                dropdown.innerHTML = matches.map(m => `
+                    <button type="button" class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}">
+                        <span class="ac-name">${this.escapeHtml(m.name)}</span>
+                        <span class="ac-modes">${(m.modes || []).map(x => icons[x] || '').filter(Boolean).join(' ')}</span>
+                    </button>`).join('');
+                dropdown.classList.add('visible');
+                dropdown.querySelectorAll('button.autocomplete-item').forEach(item => {
+                    item.addEventListener('pointerdown', (e) => e.preventDefault());
+                    item.addEventListener('mousedown', (e) => e.preventDefault());
+                    item.addEventListener('click', async () => {
+                        hide();
+                        input.value = item.dataset.name;
+                        clearBtn.style.display = 'flex';
+                        await this.openSearchedStation(item.dataset.id, item.dataset.name, (item.dataset.modes || '').split(','));
+                    });
+                });
+            } catch (err) { if (myRev === revision) hide(); }
+        };
 
         input.addEventListener('input', () => {
             clearTimeout(timer);
             clearBtn.style.display = input.value ? 'flex' : 'none';
             const q = input.value.trim();
             if (q.length < 2) { hide(); return; }
-            timer = setTimeout(async () => {
-                try {
-                    let url = `https://api.tfl.gov.uk/StopPoint/Search?query=${encodeURIComponent(q)}&modes=tube,bus,national-rail,overground,dlr,elizabeth-line,tram&maxResults=6`;
-                    if (CONFIG.TFL_APP_KEY) url += `&app_id=${CONFIG.TFL_APP_ID}&app_key=${CONFIG.TFL_APP_KEY}`;
-                    const data = await fetch(url).then(r => r.json());
-                    const matches = (data.matches || []).filter(m => m.id);
-                    if (!matches.length) { hide(); return; }
-                    const icons = { tube: '🚇', bus: '🚌', 'national-rail': '🚂', overground: '🚆', dlr: '🚈', 'elizabeth-line': '🟣', tram: '🚊' };
-                    dropdown.innerHTML = matches.map(m => `
-                        <div class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}">
-                            <div class="ac-name">${this.escapeHtml(m.name)}</div>
-                            <div class="ac-modes">${(m.modes || []).map(x => icons[x] || '').filter(Boolean).join(' ')}</div>
-                        </div>`).join('');
-                    dropdown.classList.add('visible');
-                    dropdown.querySelectorAll('.autocomplete-item').forEach(item => {
-                        item.addEventListener('mousedown', async (e) => {
-                            e.preventDefault();
-                            hide();
-                            input.value = item.dataset.name;
-                            clearBtn.style.display = 'flex';
-                            await this.openSearchedStation(item.dataset.id, item.dataset.name, (item.dataset.modes || '').split(','));
-                        });
-                    });
-                } catch (err) { hide(); }
-            }, 300);
+            timer = setTimeout(() => runSearch(q), 300);
         });
-        input.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
-        input.addEventListener('blur', () => setTimeout(hide, 200));
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') { hide(); return; }
+            if (e.key === 'Enter') {
+                if (e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                const first = dropdown.querySelector('button.autocomplete-item');
+                if (first) { first.click(); return; }
+                const q = input.value.trim();
+                if (q.length >= 2) { clearTimeout(timer); runSearch(q); }
+            }
+        });
+        document.addEventListener('pointerdown', (e) => {
+            if (!e.target?.closest?.('.station-search')) hide();
+        });
         clearBtn.addEventListener('click', () => { input.value = ''; clearBtn.style.display = 'none'; hide(); input.focus(); });
     }
 
@@ -3515,12 +3537,34 @@ class PengeDash {
         const goBtn = document.getElementById('journey-search-btn');
         const clearBtn = document.getElementById('destination-clear');
         goBtn.addEventListener('click', () => {
+            if (this.journeyOrigin === 'search' && !this.selectedOrigin) {
+                this._toggleOriginPicker(true);
+                const originInput = document.getElementById('origin-query');
+                const originQuery = originInput?.value.trim() || '';
+                const candidates = document.getElementById('origin-candidates');
+                if (originQuery && (!candidates || !candidates.querySelector('[data-origin-choice]'))) {
+                    this.searchJourneyOrigins();
+                } else if (!originQuery) {
+                    this._originStatus('Enter a station or postcode, then choose it from the results.');
+                    originInput?.focus();
+                } else {
+                    this._originStatus('Tap a starting point below before finding routes.');
+                    candidates.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+                }
+                this._toast && this._toast('Choose your starting point first');
+                return;
+            }
             const dest = input.value.trim();
             if (dest) this.planJourney(dest);
             else { input.focus(); this._toast && this._toast('Type where you’re going'); }
         });
-        input.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') { this.hideAutocomplete(); goBtn.click(); }
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                if (e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                this.hideAutocomplete();
+                goBtn.click();
+            }
         });
         input.addEventListener('input', () => {
             this._selectedDestination = null;
@@ -3682,9 +3726,12 @@ class PengeDash {
             }
         });
 
-        // Hide on blur (delay to allow click on dropdown item)
-        input.addEventListener('blur', () => {
-            setTimeout(() => this.hideAutocomplete(), 200);
+        // Close suggestions only on taps/clicks outside the route input box
+        // (avoids the 200ms blur race that swallowed mobile taps).
+        document.addEventListener('pointerdown', (e) => {
+            if (!e.target?.closest?.('.route-input-fields')) {
+                this.hideAutocomplete();
+            }
         });
     }
 
@@ -3740,14 +3787,21 @@ class PengeDash {
 
         // Click handlers on items
         dropdown.querySelectorAll('.autocomplete-item').forEach(item => {
+            item.addEventListener('pointerdown', e => e.preventDefault());
             item.addEventListener('mousedown', e => e.preventDefault());
             item.addEventListener('click', () => {
                 const name = item.dataset.name;
                 const input = document.getElementById('destination-input');
                 input.value = name;
+                const clearBtn = document.getElementById('destination-clear');
+                if (clearBtn) clearBtn.style.display = 'flex';
                 this._selectedDestination = item.dataset.stopId ? { label: name, id: item.dataset.stopId } : null;
                 this.hideAutocomplete();
                 document.querySelectorAll('.destination-chip').forEach(c => c.classList.remove('active'));
+                if (this.journeyOrigin === 'search' && !this.selectedOrigin) {
+                    document.getElementById('journey-search-btn')?.click();
+                    return;
+                }
                 this.planJourney(name);
             });
         });
@@ -3777,6 +3831,8 @@ class PengeDash {
     _originStatus(message) {
         const status = document.getElementById('origin-status');
         if (status) status.textContent = message;
+        const inner = document.getElementById('origin-search-status');
+        if (inner) inner.textContent = message;
     }
 
     _toggleOriginPicker(open) {
@@ -3803,13 +3859,22 @@ class PengeDash {
             saved.querySelectorAll('[data-origin-saved]').forEach(b => b.addEventListener('click', () => this._selectJourneyOrigin(places[+b.dataset.originSaved])));
         }
         document.getElementById('origin-query')?.addEventListener('input', () => {
+            clearTimeout(this._originDebounceTimer);
             this._originLookupRevision = (this._originLookupRevision || 0) + 1;
             this._originLookupController?.abort();
             this._invalidateJourneySearch();
             this.journeyOrigin = 'search'; this.selectedOrigin = null;
             document.getElementById('from-text').textContent = 'Choose a search result';
             document.getElementById('origin-candidates').innerHTML = '';
-            this._originStatus('Search, then select the exact starting point.');
+            const query = document.getElementById('origin-query')?.value.trim() || '';
+            if (query.length >= 2) {
+                this._originStatus('Searching starting points…');
+                this._originDebounceTimer = setTimeout(() => {
+                    if (document.getElementById('origin-query')?.value.trim() === query) return this.searchJourneyOrigins();
+                }, 350);
+            } else {
+                this._originStatus('Search, then select the exact starting point.');
+            }
         });
         document.getElementById('origin-search-form')?.addEventListener('submit', e => { e.preventDefault(); this.searchJourneyOrigins(); });
         if (this.journeyOrigin === 'home') {
@@ -3820,6 +3885,7 @@ class PengeDash {
 
     _selectJourneyOrigin(place) {
         if (!place || !JourneyGuidance.validJourneyCoordinates(place)) return;
+        clearTimeout(this._originDebounceTimer);
         this._originLookupRevision = (this._originLookupRevision || 0) + 1;
         this._originLookupController?.abort();
         this._invalidateJourneySearch();
@@ -3859,6 +3925,7 @@ class PengeDash {
     }
 
     async searchJourneyOrigins() {
+        clearTimeout(this._originDebounceTimer);
         const query = document.getElementById('origin-query')?.value.trim();
         if (!query) { this._originStatus('Enter a station or full UK postcode.'); return; }
         const revision = this._originLookupRevision = (this._originLookupRevision || 0) + 1;
@@ -3866,26 +3933,60 @@ class PengeDash {
         const controller = this._originLookupController = new AbortController();
         const timer = setTimeout(() => controller.abort(), 12000);
         const target = document.getElementById('origin-candidates');
+        const submitBtn = document.getElementById('origin-search-btn');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.setAttribute('aria-busy', 'true'); submitBtn.textContent = 'Searching…'; }
         target.innerHTML = '';
         this._originStatus('Searching starting points...');
         try {
             const isPostcode = /^(?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})$/i.test(query);
-            const url = isPostcode ? `${CONFIG.GEOCODE_URL}/postcodes/${encodeURIComponent(query)}`
-                : `https://api.tfl.gov.uk/StopPoint/Search?query=${encodeURIComponent(query)}&modes=tube,bus,national-rail,overground,dlr,elizabeth-line,tram&maxResults=8`;
+            const isOutcode = !isPostcode && /^[A-Z]{1,2}\d[A-Z\d]?$/i.test(query);
+            let url;
+            if (isPostcode) {
+                url = `${CONFIG.GEOCODE_URL}/postcodes/${encodeURIComponent(query)}`;
+            } else if (isOutcode) {
+                url = `${CONFIG.GEOCODE_URL}/outcodes/${encodeURIComponent(query)}`;
+            } else {
+                url = `https://api.tfl.gov.uk/StopPoint/Search?query=${encodeURIComponent(query)}&modes=tube,bus,national-rail,overground,dlr,elizabeth-line,tram&maxResults=8`;
+                if (CONFIG.TFL_APP_KEY) {
+                    url += `&app_id=${CONFIG.TFL_APP_ID}&app_key=${CONFIG.TFL_APP_KEY}`;
+                }
+            }
             const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+            if (isOutcode && response.status === 404) {
+                if (revision !== this._originLookupRevision) return;
+                this._originStatus('No matching starting point. Try a full postcode or a more specific station name.');
+                return;
+            }
             if (!response.ok) throw new Error('Starting-point lookup unavailable. Please retry.');
             const data = await response.json();
             if (revision !== this._originLookupRevision) return;
+            const inLondon = p => p.lat >= 51.25 && p.lat <= 51.72 && p.lon >= -0.55 && p.lon <= 0.35;
+            const railScore = p => (p.modes || []).some(m => ['tube', 'overground', 'dlr', 'elizabeth-line', 'national-rail', 'tram'].includes(m)) ? 1 : 0;
             const candidates = isPostcode
                 ? (data.status === 200 && data.result ? [{ lat: data.result.latitude, lon: data.result.longitude, postcode: data.result.postcode, label: `${data.result.postcode} (postcode centre)` }] : [])
-                : (Array.isArray(data.matches) ? data.matches : []).filter(p => /^[A-Za-z0-9_-]{3,80}$/.test(p.id || '')).map(p => ({ lat: p.lat, lon: p.lon, label: p.name, modes: p.modes }));
-            const valid = candidates.filter(p => JourneyGuidance.validJourneyCoordinates(p) && typeof p.label === 'string').slice(0, 8);
+                : isOutcode
+                    ? (data.status === 200 && data.result ? [{ lat: data.result.latitude, lon: data.result.longitude, postcode: data.result.outcode, label: `${data.result.outcode} (postcode area centre)` }] : [])
+                    : (Array.isArray(data.matches) ? data.matches : [])
+                        .filter(p => /^[A-Za-z0-9_-]{3,80}$/.test(p.id || ''))
+                        .map(p => ({ lat: p.lat, lon: p.lon, label: p.name, modes: p.modes }));
+            const valid = candidates
+                .filter(p => JourneyGuidance.validJourneyCoordinates(p) && typeof p.label === 'string')
+                .sort((a, b) => Number(inLondon(b)) - Number(inLondon(a)) || railScore(b) - railScore(a))
+                .slice(0, 8);
             target.innerHTML = valid.map((p, i) => `<button type="button" data-origin-choice="${i}"><b>${this.escapeHtml(p.label)}</b><span>${this.escapeHtml(p.postcode ? 'Confirm this postcode centre' : (p.modes || []).join(' / '))}</span></button>`).join('');
             target.querySelectorAll('[data-origin-choice]').forEach(b => b.addEventListener('click', () => this._selectJourneyOrigin(valid[+b.dataset.originChoice])));
             this._originStatus(valid.length ? 'Select your exact starting point below.' : 'No matching starting point. Try a full postcode or a more specific station name.');
+            if (valid.length) target.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
         } catch (error) {
             if (revision === this._originLookupRevision) this._originStatus(controller.signal.aborted ? 'Starting-point search timed out. Please retry.' : error.message);
-        } finally { clearTimeout(timer); }
+        } finally {
+            clearTimeout(timer);
+            if (submitBtn && revision === this._originLookupRevision) {
+                submitBtn.disabled = false;
+                submitBtn.setAttribute('aria-busy', 'false');
+                submitBtn.textContent = 'Search';
+            }
+        }
     }
 
     toggleOrigin() {
@@ -4098,6 +4199,7 @@ class PengeDash {
                     this.planJourney(label, { ...opts, destParameter: option.parameterValue });
                 }));
                 updateTime.textContent = 'Destination needs confirmation';
+                resultsContainer.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
                 return;
             }
 
@@ -4109,6 +4211,7 @@ class PengeDash {
             if (data.journeys && data.journeys.length > 0) {
                 this.displayRouteOptions(data.journeys, destination);
                 updateTime.textContent = this.getTimeAgo(new Date());
+                resultsContainer.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
             } else if (hadResults) {
                 // Keep the previous cards on screen — surface the failure without
                 // discarding results the person can still use.
@@ -5471,6 +5574,7 @@ class PengeDash {
     // a missing/failed GPS fix falls back to Home for THIS session without
     // overwriting that persisted choice.
     setJourneyOrigin(origin) {
+        clearTimeout(this._originDebounceTimer);
         this._originLookupRevision = (this._originLookupRevision || 0) + 1;
         this._originLookupController?.abort();
         this._invalidateJourneySearch();
