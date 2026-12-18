@@ -701,6 +701,65 @@
         return { date: `${clock.year}${clock.month}${clock.day}`, time: `${clock.hour}${clock.minute}`, timeIs: 'Departing' };
     }
 
+    function journeyTargetClock(now = Date.now(), { mode = 'Departing', time = '' } = {}) {
+        const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(time || '').trim());
+        if (!match) return journeyDepartureClock(now, 0);
+        const [, targetHour, targetMinute] = match;
+        const fmt = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Europe/London',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        });
+        const partsOf = ms => Object.fromEntries(fmt.formatToParts(new Date(ms)).map(p => [p.type, p.value]));
+        const cur = partsOf(now);
+        const curMins = Number(cur.hour) * 60 + Number(cur.minute);
+        const targetMins = Number(targetHour) * 60 + Number(targetMinute);
+        let dateParts = cur;
+        if (targetMins <= curMins) {
+            const tomorrow = new Date(Date.UTC(Number(cur.year), Number(cur.month) - 1, Number(cur.day), 12, 0, 0) + 86400000);
+            dateParts = partsOf(tomorrow.getTime());
+        }
+        return {
+            date: `${dateParts.year}${dateParts.month}${dateParts.day}`,
+            time: `${targetHour}${targetMinute}`,
+            timeIs: mode === 'Arriving' ? 'Arriving' : 'Departing'
+        };
+    }
+
+    function formatJourneyShareText({ origin = '', destination = '', journey = null, liveSegment = null } = {}) {
+        const overview = journey ? journeyOverview(journey) : null;
+        const londonTime = value => Number.isFinite(value)
+            ? new Date(value).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
+            : '';
+        const route = [text(origin), text(destination)].filter(Boolean).join(' → ');
+        const parts = [];
+        if (route) parts.push(route);
+        if (overview && Number.isFinite(overview.duration)) {
+            const dep = londonTime(overview.departure);
+            const arr = londonTime(overview.arrival);
+            const windowStr = dep && arr ? ` (${dep}–${arr})` : (arr ? ` (arrives ${arr})` : '');
+            parts.push(`${overview.duration} min${windowStr}`);
+        }
+        const legs = Array.isArray(journey?.legs) ? journey.legs : [];
+        const lines = legs
+            .filter(l => !WALK_MODES.has(readMode(l)))
+            .map(l => {
+                const opt = Array.isArray(l.routeOptions) ? l.routeOptions[0] : null;
+                return text(opt?.name || l.mode?.name || l.mode?.id);
+            })
+            .filter(Boolean);
+        if (lines.length) parts.push(lines.join(' › '));
+        if (journey?.fare && Number.isFinite(journey.fare.totalCost)) {
+            parts.push(`£${(journey.fare.totalCost / 100).toFixed(2)}`);
+        }
+        if (liveSegment) {
+            const stop = text(liveSegment.alightAt || liveSegment.boardAt);
+            const arr = londonTime(liveSegment.arrivalMs || tflJourneyInstant(liveSegment.arrivalTime));
+            if (stop && arr) parts.push(`Next: ${stop} at ${arr}`);
+        }
+        return parts.join(' · ') || 'Journey route';
+    }
+
     function rankTubeConnections(data, now = Date.now(), tubeOnly = false) {
         if (!data || !Array.isArray(data.journeys)) throw new Error('TfL did not return a confirmed route. Please retry or check TfL Journey Planner.');
         const candidates = [];
@@ -806,6 +865,8 @@
         journeyPhoneFix,
         widgetJourneySelection,
         journeyDepartureClock,
+        journeyTargetClock,
+        formatJourneyShareText,
         journeyOverview,
         journeyMapLegs,
         tflJourneyInstant,

@@ -351,3 +351,79 @@ test('tube map container isolates stacking context so Leaflet panes cannot block
     assert.match(css, /\.tube-page-map-canvas\s*\{[^}]*isolation:\s*isolate/);
     assert.match(css, /\.network-map-canvas\s*\{[^}]*isolation:\s*isolate/);
 });
+
+test('custom Leave at / Arrive by target clock handles same-day, overnight rollover and appendJourneyParams', () => {
+    const now = Date.parse('2026-11-13T16:00:00Z'); // 16:00 London
+    assert.deepEqual(G.journeyTargetClock(now, { mode: 'Arriving', time: '18:30' }), {
+        date: '20261113', time: '1830', timeIs: 'Arriving'
+    });
+    assert.deepEqual(G.journeyTargetClock(now, { mode: 'Departing', time: '08:15' }), {
+        date: '20261114', time: '0815', timeIs: 'Departing'
+    });
+    assert.deepEqual(G.journeyTargetClock(now, { mode: 'Arriving', time: 'invalid' }), G.journeyDepartureClock(now, 0));
+
+    const { app, context } = harness();
+    app.journeyCustomTime = '09:00';
+    app.journeyTimeIs = 'Arriving';
+    const url = context.App.prototype.appendJourneyParams.call(app, 'https://api.tfl.gov.uk/Journey/JourneyResults/a/to/b', now);
+    assert.match(url, /date=20261114&time=0900&timeIs=Arriving/);
+});
+
+test('formatJourneyShareText builds a concise shareable summary with optional live ETA', () => {
+    const journey = {
+        duration: 21,
+        startDateTime: '2026-11-13T07:10:00Z',
+        arrivalDateTime: '2026-11-13T07:31:00Z',
+        fare: { totalCost: 310 },
+        legs: [
+            { mode: { id: 'walking' }, duration: 4 },
+            { mode: { id: 'tube' }, duration: 9, routeOptions: [{ name: 'Jubilee' }] },
+            { mode: { id: 'tube' }, duration: 8, routeOptions: [{ name: 'District' }] }
+        ]
+    };
+    const text = G.formatJourneyShareText({ origin: 'London Bridge', destination: 'Victoria', journey });
+    assert.equal(text, 'London Bridge → Victoria · 21 min (07:10–07:31) · Jubilee › District · £3.10');
+    const live = G.formatJourneyShareText({
+        origin: 'London Bridge', destination: 'Victoria', journey,
+        liveSegment: { alightAt: 'Westminster', arrivalTime: '2026-11-13T07:21:00Z' }
+    });
+    assert.match(live, /Next: Westminster at 07:21$/);
+});
+
+test('swapJourneyEndpoints reverses From and To without mutating Saved Home, or opens picker when empty', () => {
+    const { app, element, context } = harness();
+    context.JourneyTubeNetwork = require('../tube-network.js');
+    const homeBefore = JSON.stringify(app.savedHome);
+
+    element('origin-picker').hidden = true;
+    element('destination-input').value = '';
+    app.swapJourneyEndpoints();
+    assert.equal(element('origin-picker').hidden, false);
+
+    app._selectJourneyOrigin({ lat: 51.5055, lon: -0.0865, label: 'London Bridge' });
+    element('destination-input').value = 'Victoria';
+    app._selectedDestination = { label: 'Victoria', id: '1000248' };
+    let planned = null;
+    app.planJourney = (dest, opts) => { planned = { dest, opts }; };
+    app.swapJourneyEndpoints();
+    assert.equal(app.selectedOrigin.label, 'Victoria');
+    assert.equal(element('destination-input').value, 'London Bridge');
+    assert.equal(planned.dest, 'London Bridge');
+    assert.equal(JSON.stringify(app.savedHome), homeBefore);
+});
+
+test('planReturnJourney reverses arrival and departure points cleanly', () => {
+    const { app, element } = harness();
+    let planned = null;
+    app.planJourney = (dest, opts) => { planned = { dest, opts }; };
+    const journey = {
+        legs: [
+            { departurePoint: { lat: 51.5055, lon: -0.0865, commonName: 'London Bridge' }, arrivalPoint: { lat: 51.4958, lon: -0.1438, commonName: 'Victoria' } }
+        ]
+    };
+    app.planReturnJourney(journey, 'Victoria', 'London Bridge');
+    assert.equal(app.selectedOrigin.label, 'Victoria');
+    assert.equal(element('destination-input').value, 'London Bridge');
+    assert.equal(planned.dest, 'London Bridge');
+    assert.equal(planned.opts.destPlace.lat, 51.5055);
+});

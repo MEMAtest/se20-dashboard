@@ -2324,6 +2324,27 @@ class PengeDash {
         let timer = null;
         let revision = 0;
         const hide = () => { clearTimeout(timer); revision += 1; dropdown.classList.remove('visible'); dropdown.innerHTML = ''; };
+        const icons = { tube: '🚇', bus: '🚌', 'national-rail': '🚂', overground: '🚆', dlr: '🚈', 'elizabeth-line': '🟣', tram: '🚊' };
+
+        const renderMatches = (matches) => {
+            dropdown.innerHTML = matches.map(m => `
+                <button type="button" class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}">
+                    <span class="ac-name">${this.escapeHtml(m.name)}</span>
+                    <span class="ac-modes">${(m.modes || []).map(x => icons[x] || '').filter(Boolean).join(' ')}</span>
+                </button>`).join('');
+            dropdown.classList.add('visible');
+            dropdown.querySelectorAll('button.autocomplete-item').forEach(item => {
+                item.addEventListener('pointerdown', (e) => e.preventDefault());
+                item.addEventListener('mousedown', (e) => e.preventDefault());
+                item.addEventListener('click', async () => {
+                    hide();
+                    input.value = item.dataset.name;
+                    input.blur?.();
+                    clearBtn.style.display = 'flex';
+                    await this.openSearchedStation(item.dataset.id, item.dataset.name, (item.dataset.modes || '').split(','));
+                });
+            });
+        };
 
         const runSearch = async (q) => {
             const myRev = ++revision;
@@ -2332,30 +2353,16 @@ class PengeDash {
                 if (CONFIG.TFL_APP_KEY) url += `&app_id=${CONFIG.TFL_APP_ID}&app_key=${CONFIG.TFL_APP_KEY}`;
                 const data = await fetch(url).then(r => r.json());
                 if (myRev !== revision || input.value.trim() !== q) return;
-                const matches = (data.matches || []).filter(m => m.id);
+                const matches = this.stationMatches(q, (data.matches || []).filter(m => m.id));
                 if (!matches.length) {
                     dropdown.innerHTML = '<div class="autocomplete-item autocomplete-empty">No matching station or stop.</div>';
                     dropdown.classList.add('visible');
                     return;
                 }
-                const icons = { tube: '🚇', bus: '🚌', 'national-rail': '🚂', overground: '🚆', dlr: '🚈', 'elizabeth-line': '🟣', tram: '🚊' };
-                dropdown.innerHTML = matches.map(m => `
-                    <button type="button" class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}">
-                        <span class="ac-name">${this.escapeHtml(m.name)}</span>
-                        <span class="ac-modes">${(m.modes || []).map(x => icons[x] || '').filter(Boolean).join(' ')}</span>
-                    </button>`).join('');
-                dropdown.classList.add('visible');
-                dropdown.querySelectorAll('button.autocomplete-item').forEach(item => {
-                    item.addEventListener('pointerdown', (e) => e.preventDefault());
-                    item.addEventListener('mousedown', (e) => e.preventDefault());
-                    item.addEventListener('click', async () => {
-                        hide();
-                        input.value = item.dataset.name;
-                        clearBtn.style.display = 'flex';
-                        await this.openSearchedStation(item.dataset.id, item.dataset.name, (item.dataset.modes || '').split(','));
-                    });
-                });
-            } catch (err) { if (myRev === revision) hide(); }
+                renderMatches(matches);
+            } catch (err) {
+                if (myRev === revision && !this.stationMatches(q).length) hide();
+            }
         };
 
         input.addEventListener('input', () => {
@@ -2363,6 +2370,8 @@ class PengeDash {
             clearBtn.style.display = input.value ? 'flex' : 'none';
             const q = input.value.trim();
             if (q.length < 2) { hide(); return; }
+            const local = this.stationMatches(q);
+            if (local.length) renderMatches(local);
             timer = setTimeout(() => runSearch(q), 300);
         });
         input.addEventListener('keydown', (e) => {
@@ -3611,14 +3620,81 @@ class PengeDash {
         });
 
         // Time pills
+        this.journeyCustomTime = '';
+        this.journeyTimeIs = 'Departing';
+        const customTimeInput = document.getElementById('journey-custom-time');
+        const customTimeClear = document.getElementById('journey-custom-time-clear');
+        const departModeBtn = document.getElementById('journey-time-mode-depart');
+        const arriveModeBtn = document.getElementById('journey-time-mode-arrive');
+        const syncTimeModeUi = () => {
+            const arriving = this.journeyTimeIs === 'Arriving';
+            departModeBtn?.classList.toggle('active', !arriving);
+            departModeBtn?.setAttribute('aria-pressed', String(!arriving));
+            arriveModeBtn?.classList.toggle('active', arriving);
+            arriveModeBtn?.setAttribute('aria-pressed', String(arriving));
+            if (customTimeClear) customTimeClear.hidden = !this.journeyCustomTime;
+        };
+        const defaultCustomTime = () => {
+            const target = new Date(Math.ceil((Date.now() + 30 * 60000) / 300000) * 300000);
+            const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+            }).formatToParts(target).map(p => [p.type, p.value]));
+            return `${parts.hour}:${parts.minute}`;
+        };
+
         document.querySelectorAll('#journey-time-row .pill').forEach(pill => {
             pill.addEventListener('click', () => {
                 document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.remove('active'));
                 pill.classList.add('active');
                 this.journeyTimeOffset = parseInt(pill.dataset.offset, 10);
+                this.journeyCustomTime = '';
+                this.journeyTimeIs = 'Departing';
+                if (customTimeInput) customTimeInput.value = '';
+                syncTimeModeUi();
                 this._updateOptionsSummary();
                 this._replanIfActive();
             });
+        });
+
+        for (const modeBtn of [departModeBtn, arriveModeBtn]) {
+            modeBtn?.addEventListener('click', () => {
+                this.journeyTimeIs = modeBtn.dataset.timeIs === 'Arriving' ? 'Arriving' : 'Departing';
+                if (!this.journeyCustomTime && customTimeInput) {
+                    const fallback = defaultCustomTime();
+                    customTimeInput.value = fallback;
+                    this.journeyCustomTime = fallback;
+                    document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.remove('active'));
+                }
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        }
+
+        customTimeInput?.addEventListener('change', () => {
+            const val = (customTimeInput.value || '').trim();
+            if (/^([01]\d|2[0-3]):([0-5]\d)$/.test(val)) {
+                this.journeyCustomTime = val;
+                document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.remove('active'));
+            } else {
+                this.journeyCustomTime = '';
+                this.journeyTimeIs = 'Departing';
+                this.journeyTimeOffset = 0;
+                document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.toggle('active', p.dataset.offset === '0'));
+            }
+            syncTimeModeUi();
+            this._updateOptionsSummary();
+            this._replanIfActive();
+        });
+
+        customTimeClear?.addEventListener('click', () => {
+            document.querySelector('#journey-time-row .pill[data-offset="0"]')?.click();
+        });
+
+        const refreshBtn = document.getElementById('journey-refresh-btn');
+        refreshBtn?.addEventListener('click', () => {
+            const dest = (this._lastDestination || input.value || '').trim();
+            if (dest) this.planJourney(dest);
         });
 
         // Duration constraint pills ("get me there in N mins"). Deliberately does
@@ -3657,7 +3733,10 @@ class PengeDash {
         const pref = document.querySelector('#journey-pref-row .pill.active:not([data-stepfree])');
         const mode = document.querySelector('#journey-mode-row .pill.active');
         const time = document.querySelector('#journey-time-row .pill.active');
-        const parts = [pref ? pref.textContent.trim() : '⚡ Fastest', mode ? mode.textContent.trim() : this.journeyModes ? this._modeLabel(this.journeyModes) : 'Any mode', time ? time.textContent.trim() : 'Now'];
+        const timeLabel = this.journeyCustomTime
+            ? `${this.journeyTimeIs === 'Arriving' ? 'Arrive by' : 'Leave'} ${this.journeyCustomTime}`
+            : (time ? time.textContent.trim() : 'Now');
+        const parts = [pref ? pref.textContent.trim() : '⚡ Fastest', mode ? mode.textContent.trim() : this.journeyModes ? this._modeLabel(this.journeyModes) : 'Any mode', timeLabel];
         if (this.journeyStepFree) parts.push('♿ Step-free');
         el.textContent = parts.join(' · ');
     }
@@ -3845,6 +3924,8 @@ class PengeDash {
         if (results) { results.innerHTML = ''; results.classList.remove('jp-loading-overlay'); }
         const updated = document.getElementById('journey-updated');
         if (updated) updated.textContent = 'Choose your route, then find routes';
+        const refreshBtn = document.getElementById('journey-refresh-btn');
+        if (refreshBtn) refreshBtn.hidden = true;
         this._lastJourneys = null;
         try { sessionStorage.removeItem('pengedash-journey-cache'); } catch (e) { /* unavailable storage */ }
     }
@@ -3861,11 +3942,12 @@ class PengeDash {
         if (!picker) return;
         const expanded = typeof open === 'boolean' ? open : picker.hidden;
         picker.hidden = !expanded;
-        for (const id of ['from-text', 'origin-swap-btn']) document.getElementById(id)?.setAttribute('aria-expanded', String(expanded));
+        document.getElementById('from-text')?.setAttribute('aria-expanded', String(expanded));
     }
 
     setupOriginPicker() {
-        for (const id of ['from-text', 'origin-swap-btn']) document.getElementById(id)?.addEventListener('click', () => this._toggleOriginPicker());
+        document.getElementById('from-text')?.addEventListener('click', () => this._toggleOriginPicker());
+        document.getElementById('origin-swap-btn')?.addEventListener('click', () => this.swapJourneyEndpoints());
         document.getElementById('origin-phone')?.addEventListener('click', () => this.setJourneyOrigin('here'));
         document.getElementById('origin-home')?.addEventListener('click', () => this.setJourneyOrigin('home'));
         const work = document.getElementById('origin-work');
@@ -4026,6 +4108,122 @@ class PengeDash {
         }
     }
 
+    swapJourneyEndpoints() {
+        const input = document.getElementById('destination-input');
+        const dest = input?.value.trim() || '';
+        if (!dest) { this._toggleOriginPicker(); return; }
+
+        let nextOrigin = null;
+        const localCandidates = this.stationMatches(dest).filter(s => JourneyGuidance.validJourneyCoordinates(s));
+        if (this._selectedDestination?.id) {
+            const byId = localCandidates.find(s => String(s.icsId || '') === String(this._selectedDestination.id) || String(s.id || '') === String(this._selectedDestination.id));
+            if (byId) nextOrigin = { lat: byId.lat, lon: byId.lon, label: byId.name };
+        }
+        if (!nextOrigin) {
+            const known = this._resolveKnownLocalStation(dest);
+            if (known) nextOrigin = { lat: Number(known.lat), lon: Number(known.lon), label: known.name };
+        }
+        if (!nextOrigin && localCandidates.length) {
+            const exact = localCandidates.find(s => s.name.toLowerCase() === dest.toLowerCase()) || localCandidates[0];
+            nextOrigin = { lat: exact.lat, lon: exact.lon, label: exact.name };
+        }
+        if (!nextOrigin && this._lastDestination === dest && this._lastJourneys?.[0]?.legs?.length) {
+            const arr = this._lastJourneys[0].legs[this._lastJourneys[0].legs.length - 1]?.arrivalPoint;
+            if (JourneyGuidance.validJourneyCoordinates(arr)) {
+                nextOrigin = { lat: arr.lat, lon: arr.lon, label: dest };
+            }
+        }
+
+        let prevDestLabel = '';
+        let prevDestPlace = null;
+        if (this.journeyOrigin === 'place' && this.selectedOrigin) {
+            prevDestLabel = this.selectedOrigin.label;
+            if (JourneyGuidance.validJourneyCoordinates(this.selectedOrigin)) prevDestPlace = this.selectedOrigin;
+        } else if (this.journeyOrigin === 'home') {
+            const home = this.savedHome || this.home || CONFIG.LOCATION;
+            prevDestLabel = this.homeLabel();
+            if (JourneyGuidance.validJourneyCoordinates(home)) prevDestPlace = home;
+        } else if (this.journeyOrigin === 'here' && this.currentLocation && JourneyGuidance.validJourneyCoordinates(this.currentLocation)) {
+            prevDestLabel = this._activeOriginLabel || 'Phone location';
+            prevDestPlace = this.currentLocation;
+        } else if (this._lastJourneys?.[0]?.legs?.[0]?.departurePoint) {
+            const dep = this._lastJourneys[0].legs[0].departurePoint;
+            prevDestLabel = this._activeOriginLabel || dep.commonName || '';
+            if (JourneyGuidance.validJourneyCoordinates(dep)) prevDestPlace = dep;
+        }
+
+        if (!nextOrigin || !prevDestLabel) {
+            this._toggleOriginPicker(true);
+            this._originStatus('Choose a starting point, or pick a destination suggestion first to swap.');
+            return;
+        }
+
+        this._selectJourneyOrigin(nextOrigin);
+        if (input) input.value = prevDestLabel;
+        const clearBtn = document.getElementById('destination-clear');
+        if (clearBtn) clearBtn.style.display = 'flex';
+        this._selectedDestination = null;
+        this._toast && this._toast(`Swapped: ${nextOrigin.label} → ${prevDestLabel}`);
+        this.planJourney(prevDestLabel, prevDestPlace ? { destPlace: prevDestPlace } : {});
+    }
+
+    planReturnJourney(journey, destination, originLabel) {
+        const legs = Array.isArray(journey?.legs) ? journey.legs : [];
+        const dep = legs[0]?.departurePoint;
+        const arr = legs[legs.length - 1]?.arrivalPoint;
+        const nextOriginLabel = destination || arr?.commonName || 'Return start';
+        const nextDestLabel = originLabel || dep?.commonName || this.homeLabel();
+        if (JourneyGuidance.validJourneyCoordinates(arr)) {
+            this._selectJourneyOrigin({ lat: arr.lat, lon: arr.lon, label: nextOriginLabel });
+        } else {
+            const local = this.stationMatches(nextOriginLabel).find(s => JourneyGuidance.validJourneyCoordinates(s));
+            if (local) this._selectJourneyOrigin({ lat: local.lat, lon: local.lon, label: local.name });
+        }
+        const input = document.getElementById('destination-input');
+        if (input) input.value = nextDestLabel;
+        const clearBtn = document.getElementById('destination-clear');
+        if (clearBtn) clearBtn.style.display = 'flex';
+        this._selectedDestination = null;
+        const destPlace = JourneyGuidance.validJourneyCoordinates(dep) ? { lat: dep.lat, lon: dep.lon, label: nextDestLabel } : null;
+        this.planJourney(nextDestLabel, destPlace ? { destPlace } : {});
+    }
+
+    async _shareJourneySummary(text, button, statusEl) {
+        if (!text) return;
+        const announce = (msg, copiedLabel) => {
+            if (statusEl) {
+                const next = msg === this._lastShareAnnouncement ? `${msg}\u00A0` : msg;
+                this._lastShareAnnouncement = next;
+                statusEl.textContent = next;
+            }
+            if (button && copiedLabel) {
+                const orig = button.dataset.origLabel || button.textContent;
+                button.dataset.origLabel = orig;
+                clearTimeout(button._shareTimer);
+                button.textContent = copiedLabel;
+                button._shareTimer = setTimeout(() => { button.textContent = orig; }, 2000);
+            }
+        };
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            try {
+                await navigator.share({ title: 'Journey', text });
+                announce('Journey shared', '✓ Shared');
+                return;
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+            }
+        }
+        try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(text);
+                announce('Journey copied to clipboard', '✓ Copied');
+                this._toast && this._toast('Route copied to clipboard');
+                return;
+            }
+        } catch (err) { /* fall through to failure report */ }
+        announce('Unable to share or copy', 'Copy failed');
+    }
+
     toggleOrigin() {
         if (this.journeyOrigin === 'home') {
             this.setJourneyOrigin('here');
@@ -4084,8 +4282,10 @@ class PengeDash {
 
     appendJourneyParams(url, now = Date.now()) {
         const sep = () => url.includes('?') ? '&' : '?';
-        const clock = JourneyGuidance.journeyDepartureClock(now, this.journeyTimeOffset);
-        url += `${sep()}date=${clock.date}&time=${clock.time}&timeIs=Departing`;
+        const clock = this.journeyCustomTime
+            ? JourneyGuidance.journeyTargetClock(now, { mode: this.journeyTimeIs, time: this.journeyCustomTime })
+            : JourneyGuidance.journeyDepartureClock(now, this.journeyTimeOffset);
+        url += `${sep()}date=${clock.date}&time=${clock.time}&timeIs=${clock.timeIs}`;
         if (this.journeyModes) url += `${sep()}mode=${this.journeyModes}`;
         // Bike routes: prefer quieter/safer roads (Easy proficiency avoids busy roads).
         if (this.journeyModes === 'cycle') url += `${sep()}bikeProficiency=Easy`;
@@ -4360,6 +4560,8 @@ class PengeDash {
 
         container.style.display = 'block';
         container.innerHTML = cards;
+        const refreshBtn = document.getElementById('journey-refresh-btn');
+        if (refreshBtn) refreshBtn.hidden = false;
 
         // Jump straight to the best routes (they render below the fold on a phone) —
         // skipped when re-rendering a restored/cached result set on boot.
@@ -4716,9 +4918,12 @@ class PengeDash {
             <div class="timeline journey-guidance">${steps}</div>
             </section>
             <div class="jd-actions">
-                <button class="jd-act primary" id="jd-start-live">▶ Start journey</button>
-                <button class="jd-act" id="jd-save">★ Save route</button>
-            </div>`;
+                <button type="button" class="jd-act primary" id="jd-start-live">▶ Start journey</button>
+                <button type="button" class="jd-act" id="jd-return">⇄ Return</button>
+                <button type="button" class="jd-act" id="jd-share">⤴ Share</button>
+                <button type="button" class="jd-act jd-act--wide" id="jd-save">★ Save route</button>
+            </div>
+            <span id="jd-share-status" class="journey-live-announcement" role="status" aria-live="polite"></span>`;
 
         for (const view of ['journey', 'map']) document.getElementById(`jd-view-${view}`)?.addEventListener('click', () => {
             const mapView = view === 'map';
@@ -4733,6 +4938,14 @@ class PengeDash {
         if (saveBtn) saveBtn.addEventListener('click', () => {
             this.saveFavouriteJourney(destination);
             saveBtn.textContent = '✓ Saved';
+        });
+        const returnBtn = document.getElementById('jd-return');
+        if (returnBtn) returnBtn.addEventListener('click', () => this.planReturnJourney(journey, destination, fromLabel));
+        const shareBtn = document.getElementById('jd-share');
+        const shareStatus = document.getElementById('jd-share-status');
+        if (shareBtn) shareBtn.addEventListener('click', () => {
+            const summary = JourneyGuidance.formatJourneyShareText({ origin: fromLabel, destination, journey });
+            this._shareJourneySummary(summary, shareBtn, shareStatus);
         });
         const startBtn = document.getElementById('jd-start-live');
         if (startBtn) startBtn.addEventListener('click', () => this.startLiveJourney());
@@ -5442,15 +5655,31 @@ class PengeDash {
             <div class="live-progress">Leg ${activeIndex + 1} of ${segments.length}</div>
             ${pinned}
             <div class="live-manual-controls">
-                <button class="live-nav-btn" id="live-prev-leg" ${activeIndex <= 0 ? 'disabled' : ''}>‹ Previous leg</button>
-                <button class="live-nav-btn" id="live-next-leg" ${activeIndex >= segments.length - 1 ? 'disabled' : ''}>Next leg ›</button>
+                <button type="button" class="live-nav-btn" id="live-prev-leg" ${activeIndex <= 0 ? 'disabled' : ''}>‹ Previous leg</button>
+                <button type="button" class="live-nav-btn" id="live-next-leg" ${activeIndex >= segments.length - 1 ? 'disabled' : ''}>Next leg ›</button>
             </div>
-            ${backLiveBtn ? `<div class="live-manual-controls">${backLiveBtn}</div>` : ''}
+            <div class="live-manual-controls">
+                ${backLiveBtn}
+                <button type="button" class="live-nav-btn" id="live-share-eta">⤴ Share ETA</button>
+            </div>
+            <span id="live-share-status" class="journey-live-announcement" role="status" aria-live="polite"></span>
             <div class="live-legs">${legs}</div>`;
 
         const prev = document.getElementById('live-prev-leg');
         const next = document.getElementById('live-next-leg');
         const backLive = document.getElementById('live-back-to-live');
+        const liveShareBtn = document.getElementById('live-share-eta');
+        const liveShareStatus = document.getElementById('live-share-status');
+        if (liveShareBtn) liveShareBtn.addEventListener('click', () => {
+            const activeJourney = this._lastJourneys?.[this._journeyLiveIndex] || null;
+            const summary = JourneyGuidance.formatJourneyShareText({
+                origin: this._journeyDetailOrigin || '',
+                destination,
+                journey: activeJourney,
+                liveSegment: segment
+            });
+            this._shareJourneySummary(summary, liveShareBtn, liveShareStatus);
+        });
         if (prev) prev.addEventListener('click', () => {
             this._journeyLiveManualIndex = Math.max(0, activeIndex - 1);
             this._journeyLiveManualOverride = true;
