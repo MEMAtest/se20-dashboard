@@ -427,3 +427,42 @@ test('planReturnJourney reverses arrival and departure points cleanly', () => {
     assert.equal(planned.dest, 'London Bridge');
     assert.equal(planned.opts.destPlace.lat, 51.5055);
 });
+
+test('canonical London hubs resolve directly to TfL ICS IDs (no 17-option Victoria disambiguation)', () => {
+    const { app, context } = harness();
+    context.JourneyTubeNetwork = require('../tube-network.js');
+    assert.equal(app._resolveCanonicalLondonStation('Victoria'), '1000248');
+    assert.equal(app._resolveCanonicalLondonStation('London Victoria'), '1000248');
+    assert.equal(app._resolveCanonicalLondonStation('London Bridge'), '1000139');
+    assert.equal(app._resolveCanonicalLondonStation('Kings Cross'), '1000129');
+    assert.equal(app._resolveCanonicalLondonStation('Unknown Street XYZ'), null);
+});
+
+test('usual platform hint covers Penge East and Penge West directions and _boardingLeg extracts bus stop + rail leg', () => {
+    const { app } = harness();
+    assert.equal(app._usualPlatformHint('Penge East', 'London Victoria', 'Victoria'), '1');
+    assert.equal(app._usualPlatformHint('Penge East', 'Orpington', 'Orpington'), '2');
+    assert.equal(app._usualPlatformHint('Penge West', 'London Bridge', 'Highbury & Islington'), '1');
+    assert.equal(app._usualPlatformHint('Penge West', 'West Croydon', 'West Croydon'), '2');
+
+    const board = app._boardingLeg({
+        legs: [
+            { mode: { id: 'bus' }, routeOptions: [{ name: '75' }], departurePoint: { commonName: 'Samos Road', stopLetter: 'C' } },
+            { mode: { id: 'national-rail' }, departureTime: '2026-12-18T15:00:00Z', routeOptions: [{ name: 'Southeastern', directions: ['London Victoria'] }],
+                departurePoint: { commonName: 'Penge East Rail Station', naptanId: '910GPNGEE', lat: 51.4193, lon: -0.0542 },
+                arrivalPoint: { commonName: 'London Victoria Rail Station' } }
+        ]
+    });
+    assert.equal(board.station, 'Penge East');
+    assert.equal(board.naptanId, '910GPNGEE');
+    assert.equal(board.busStop.line, '75');
+    assert.equal(board.busStop.stopLetter, 'C');
+});
+
+test('Saved screen keeps Android widgets collapsed inside Settings and Buses includes Near me / Home bar', () => {
+    const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+    assert.match(html, /<details class="card settings-disclosure" id="saved-settings-details">/);
+    assert.match(html, /id="buses-here"/);
+    assert.match(html, /id="buses-home"/);
+    assert.match(html, /id="origin-picker-close"/);
+});

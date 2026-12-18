@@ -88,11 +88,14 @@
                         </button>
                     </div>
                     <div id="origin-picker" class="origin-picker" hidden>
-                        <h3>Starting from</h3>
-                        <div class="origin-presets">
-                            <button type="button" id="origin-phone">Use phone location</button>
-                            <button type="button" id="origin-home">Saved Home</button>
-                            <button type="button" id="origin-work" hidden>Work</button>
+                        <div class="origin-picker-head">
+                            <h3>Starting from</h3>
+                            <button type="button" id="origin-picker-close" class="origin-picker-close" aria-label="Close starting point picker">&times;</button>
+                        </div>
+                        <div class="origin-presets origin-presets--primary">
+                            <button type="button" id="origin-phone">◎ Phone location</button>
+                            <button type="button" id="origin-home">⌂ Home</button>
+                            <button type="button" id="origin-work" hidden>💼 Work</button>
                         </div>
                         <div id="origin-saved" class="origin-presets"></div>
                         <form id="origin-search-form">
@@ -101,7 +104,10 @@
                         </form>
                         <p id="origin-search-status" class="origin-search-status" role="status" aria-live="polite"></p>
                         <div id="origin-candidates" class="origin-candidates"></div>
-                        <p class="origin-note">Choose a station result or confirm the postcode centre. This does not change your saved Home. Phone coordinates are sent to TfL for location-based journeys; no background tracking. TfL journey coverage is not a UK-wide guarantee.</p>
+                        <details class="origin-info-details">
+                            <summary>Location &amp; coverage info</summary>
+                            <p class="origin-note">Choose a station result or confirm the postcode centre. This does not change your saved Home. Phone coordinates are sent to TfL for location-based journeys; no background tracking. TfL journey coverage is not a UK-wide guarantee.</p>
+                        </details>
                     </div>
                     <p id="origin-status" class="origin-status" role="status" aria-live="polite"></p>
                     <button class="go-btn" id="journey-search-btn">Find routes</button>
@@ -245,6 +251,11 @@
 
             <!-- ============ BUSES ============ -->
             <section class="screen" id="screen-buses">
+                <div class="area-controls" role="group" aria-label="Buses area">
+                    <button id="buses-here" type="button" aria-pressed="false">◎ Near me</button>
+                    <button id="buses-home" type="button" aria-pressed="true">⌂ Home</button>
+                </div>
+                <p id="buses-location-status" class="map-source" role="status" aria-live="polite"></p>
                 <div class="section-head">
                     <h3>🚌 Buses near you</h3>
                     <span class="updated" id="buses-updated">--</span>
@@ -387,12 +398,6 @@
 
             <!-- ============ SAVED ============ -->
             <section class="screen" id="screen-saved">
-                <p id="app-version" class="map-source" role="status">Checking web version…</p>
-                <div class="card">
-                    <h2 class="card-title">Four useful Android widgets</h2>
-                    <p>Next up (2×2), Go home (2×1), My journey (4×2) and Line watch (2×1), with bold countdowns, transport icons and checked route estimates. Home uses phone location only after you ask. Refresh dated predictions before travel.</p>
-                    <a class="back-link" href="https://github.com/MEMAtest/se20-dashboard/releases/tag/android-v0.3.0" target="_blank" rel="noopener noreferrer">Get the redesigned Android widgets &amp; setup instructions</a>
-                </div>
                 <div class="card">
                     <h2 class="card-title">Home location</h2>
                     <div class="settings-current">Currently: <strong id="settings-current-label">SE20</strong></div>
@@ -430,6 +435,15 @@
                         <span class="clothing-text" id="clothing-text">--</span>
                     </div>
                 </div>
+
+                <details class="card settings-disclosure" id="saved-settings-details">
+                    <summary>⚙️ Settings &amp; Android widgets</summary>
+                    <div class="settings-disclosure-body">
+                        <p id="app-version" class="map-source" role="status">Checking web version…</p>
+                        <p class="settings-widgets-note">Android widgets: Next up (2×2), Go home (2×1), My journey (4×2) and Line watch (2×1). Home checks use phone location only when requested.</p>
+                        <a class="back-link" href="https://github.com/MEMAtest/se20-dashboard/releases/tag/android-v0.3.1" target="_blank" rel="noopener noreferrer">Android companion &amp; widget setup ›</a>
+                    </div>
+                </details>
 
                 <div class="app-foot" id="status-message">Ready</div>
             </section>

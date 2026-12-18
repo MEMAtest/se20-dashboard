@@ -99,8 +99,8 @@ self.addEventListener('fetch', event => {
         })());return;
     }
 
-    // OSM map tiles — cache-first with a capped tile cache (immutable, fail-soft offline)
-    if (url.hostname.includes('tile.openstreetmap.org')) {
+    // Map tiles (CARTO Voyager/Dark Matter + OSM fallback) — cache-first with a capped tile cache (immutable, fail-soft offline)
+    if (url.hostname.includes('tile.openstreetmap.org') || url.hostname.includes('basemaps.cartocdn.com')) {
         event.respondWith(
             caches.open(TILE_CACHE).then(async cache => {
                 const cached = await cache.match(event.request);

@@ -1,10 +1,10 @@
 // Penge Dash SE20 - Main Application
 
 const PLATFORM_DIRECTIONS = {
-    pnw: { '1': '→ Victoria', '2': '→ London Br' },
-    pne: { '1': '→ London Br', '2': '→ Orpington' },
-    bkb: { '1': '→ Elmers End', '2': '→ Wimbledon' },
-    anr: { '1': '→ Highbury & Islington', '2': '→ West Croydon' }
+    pnw: { '1': '→ London Br / Highbury & Islington', '2': '→ West Croydon / Crystal Palace' },
+    pne: { '1': '→ Victoria / Brixton / London Br', '2': '→ Orpington / Beckenham Jct' },
+    bkb: { '1': '→ Beckenham Jct / Elmers End', '2': '→ Crystal Palace / Wimbledon' },
+    anr: { '1': '→ Highbury & Islington / London Br', '2': '→ West Croydon / Crystal Palace' }
 };
 
 // The 6 named Overground lines (TfL rename, late 2024)
@@ -249,7 +249,14 @@ class PengeDash {
         if (name === 'nearby' && this.map) {
             requestAnimationFrame(() => { this.map.invalidateSize(); this._applyMapFrame(); });
         }
-        if (name === 'buses') this.renderBusesScreen();
+        if (name === 'buses') {
+            this.renderBusesScreen();
+            this.updateNearbyLocationUI();
+            const freshGps = !!this.home?.isCurrentLocation && Date.now() - (this._nearbyPositionAt || 0) < 120000;
+            if (!freshGps && !this._busesPreferHome && navigator.geolocation) {
+                this.locateMe({ navigate: false });
+            }
+        }
         if (name === 'tube') this._openTubePage();
         if (name === 'saved') this.renderSavedTubeRoutes();
         // Re-render from whatever guidance is already in memory (set by
@@ -372,6 +379,12 @@ class PengeDash {
             // a GPS-derived label ("📍 Near Gipsy Hill") carries its own pin too, so
             // strip it here or the header renders a duplicated "📍 📍 Near ...".
             el.textContent = district.replace(/^📍\s*/, '');
+        }
+        const homeBtn = document.getElementById('origin-home');
+        if (homeBtn) {
+            const saved = this.savedHome || this.home || CONFIG.DEFAULT_HOME;
+            const pc = (saved?.postcode || '').toUpperCase().trim();
+            homeBtn.textContent = pc ? `⌂ Home · ${pc}` : '⌂ Saved Home';
         }
     }
 
@@ -685,6 +698,9 @@ class PengeDash {
             here: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
             bus: '<rect x="5" y="3" width="14" height="16" rx="4"/><path d="M5 11h14M8 19v2m8-2v2M8 15h1m6 0h1"/>',
             rail: '<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 10h14M8 18l-2 3m10-3 2 3M8 14h1m6 0h1"/>',
+            overground: '<circle cx="12" cy="12" r="8"/><path d="M2 10h20v4H2z"/>',
+            elizabeth: '<circle cx="12" cy="12" r="8"/><path d="M2 10h20v4H2z"/>',
+            dlr: '<rect x="5" y="4" width="14" height="14" rx="4"/><path d="M5 11h14M9 18l-2 3m8-3 2 3"/>',
             tube: '<circle cx="12" cy="12" r="8"/><path d="M2 10h20v4H2z"/>',
             tram: '<rect x="5" y="5" width="14" height="13" rx="3"/><path d="M8 2h8m-4 0v3M5 11h14M8 18l-2 3m10-3 2 3"/>'
         };
@@ -1037,7 +1053,18 @@ class PengeDash {
         const issues = selected.filter(line => ['bad', 'warn'].includes(JourneyNetworkMap.statusSummary(line).tone));
         const unknown = selected.filter(line => JourneyNetworkMap.statusSummary(line).tone === 'unknown').length;
         const summary = document.getElementById('network-alert-summary');
-        if (summary) summary.innerHTML = selected.length ? `<b>${issues.length ? `${issues.length} service${issues.length === 1 ? '' : 's'} with reported changes` : unknown ? 'Some service statuses are unavailable' : 'No disruption reported in this selection'}</b><span>${unknown ? `${unknown} unknown status${unknown === 1 ? '' : 'es'}. ` : ''}${this._networkStatusSource === 'live' ? 'Latest TfL status response; check your exact service before travelling.' : 'Cached or unavailable status. This is not a fresh service check.'}</span>` : '';
+        if (summary) {
+            const issueChips = issues.length
+                ? `<div class="network-issue-chips">${issues.map(line => {
+                    const state = JourneyNetworkMap.statusSummary(line);
+                    const colour = JourneyNetworkMap.networkLines.find(([id]) => id === line.id)?.[1] || '#d97706';
+                    const name = LINE_META[line.id]?.name || line.name;
+                    return `<button type="button" class="network-issue-chip ${state.tone}" data-issue-line="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span>${this.escapeHtml(name)}</span><small>${this.escapeHtml(state.text)}</small></button>`;
+                }).join('')}</div>`
+                : '';
+            summary.innerHTML = selected.length ? `<b>${issues.length ? `${issues.length} service${issues.length === 1 ? '' : 's'} with reported changes` : unknown ? 'Some service statuses are unavailable' : 'No disruption reported in this selection'}</b>${issueChips}<span>${unknown ? `${unknown} unknown status${unknown === 1 ? '' : 'es'}. ` : ''}${this._networkStatusSource === 'live' ? 'Latest TfL status response; check your exact service before travelling.' : 'Cached or unavailable status. This is not a fresh service check.'}</span>` : '';
+            summary.querySelectorAll('[data-issue-line]').forEach(btn => btn.addEventListener('click', () => this.openLineDetail(btn.dataset.issueLine)));
+        }
         const source = document.getElementById('network-source-status');
         if (source) source.textContent = this._networkStatusSource === 'live'
             ? `TfL status checked ${this._departureClock(new Date(this._networkStatusAt).toISOString())} London time. Status is network-wide, not a promise about your train.`
@@ -2299,6 +2326,45 @@ class PengeDash {
         return CONFIG.TFL_APP_KEY ? `${sep}app_id=${CONFIG.TFL_APP_ID}&app_key=${CONFIG.TFL_APP_KEY}` : '';
     }
 
+    async _fetchTflArrivalDepartures(stopId) {
+        if (!/^910G/i.test(stopId || '')) return [];
+        const tflAuth = this._tflAuth('&');
+        try {
+            const url = `https://api.tfl.gov.uk/StopPoint/${encodeURIComponent(stopId)}/ArrivalDepartures?lineIds=thameslink,elizabeth,liberty,lioness,mildmay,suffragette,weaver,windrush${tflAuth}`;
+            const raw = await fetch(url).then(r => r.ok ? r.json() : []).catch(() => []);
+            if (!Array.isArray(raw)) return [];
+            const now = Date.now();
+            return raw.map(item => {
+                const depIso = item.estimatedTimeOfDeparture || item.scheduledTimeOfDeparture || item.estimatedTimeOfArrival || item.scheduledTimeOfArrival;
+                const due = depIso ? Date.parse(depIso) : NaN;
+                if (!Number.isFinite(due)) return null;
+                const mins = Math.floor((due - now) / 60000);
+                if (mins < -1 || mins > 180) return null;
+                const fmt = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+                const schedIso = item.scheduledTimeOfDeparture || item.scheduledTimeOfArrival || depIso;
+                const estIso = item.estimatedTimeOfDeparture || item.estimatedTimeOfArrival || '';
+                const schedMs = schedIso ? Date.parse(schedIso) : NaN;
+                const estMs = estIso ? Date.parse(estIso) : NaN;
+                return {
+                    dest: this.cleanStationName(item.destinationName || 'Check board'),
+                    destination: this.cleanStationName(item.destinationName || 'Check board'),
+                    platform: this.cleanPlatform(item.platformName),
+                    platformDir: item.platformName || '',
+                    line: item.lineName || 'Thameslink',
+                    lineId: item.lineId || 'thameslink',
+                    direction: '',
+                    destName: item.destinationName || '',
+                    vehicleId: item.vehicleId || '',
+                    mins: Math.max(0, mins),
+                    due,
+                    scheduledTime: Number.isFinite(schedMs) ? fmt(schedMs) : '',
+                    expectedTime: Number.isFinite(estMs) ? fmt(estMs) : '',
+                    cancelled: /cancel/i.test(item.departureStatus || '')
+                };
+            }).filter(Boolean).sort((a, b) => a.mins - b.mins);
+        } catch (e) { return []; }
+    }
+
     async _fetchStopArrivals(id) {
         const tflAuth = this._tflAuth();
         let ids = [id];
@@ -2306,12 +2372,23 @@ class PengeDash {
             const children = await this._resolveHubChildren(id);
             if (children.length) ids = children;
         }
-        const results = await Promise.all(ids.map(i =>
-            fetch(`https://api.tfl.gov.uk/StopPoint/${i}/Arrivals${tflAuth}`).then(r => r.json()).catch(() => [])));
-        const data = results.flat();
+        const [arrivalSets, railDepSets] = await Promise.all([
+            Promise.all(ids.map(i =>
+                fetch(`https://api.tfl.gov.uk/StopPoint/${i}/Arrivals${tflAuth}`).then(r => r.ok ? r.json() : []).catch(() => []))),
+            Promise.all(ids.filter(i => /^910G/i.test(i)).map(i => this._fetchTflArrivalDepartures(i)))
+        ]);
+        const data = arrivalSets.flat();
+        const railDeps = railDepSets.flat();
         // Search/favourite stops can be bus OR rail; detect from the arrival modes.
-        const isBus = data.some(a => (a.modeName || '') === 'bus') && !data.some(a => /tube|rail|overground|dlr|elizabeth/i.test(a.modeName || ''));
-        return this._mapArrivals(data, isBus);
+        const isBus = !railDeps.length && data.some(a => (a.modeName || '') === 'bus') && !data.some(a => /tube|rail|overground|dlr|elizabeth/i.test(a.modeName || ''));
+        const mapped = [...this._mapArrivals(data, isBus), ...railDeps];
+        const seen = new Set();
+        return mapped.filter(d => {
+            const key = `${d.lineId}|${d.dest}|${d.scheduledTime || d.mins}|${d.platform}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        }).sort((a, b) => a.mins - b.mins);
     }
 
     // ==================== STATION SEARCH (Nearby screen) ====================
@@ -2682,7 +2759,32 @@ class PengeDash {
     updateTheme() {
         const hour = new Date().getHours();
         const isNight = hour >= 20 || hour < 6; // 8pm to 6am
-        document.documentElement.setAttribute('data-theme', isNight ? 'dark' : 'light');
+        const next = isNight ? 'dark' : 'light';
+        const changed = document.documentElement.getAttribute('data-theme') !== next;
+        document.documentElement.setAttribute('data-theme', next);
+        if (changed && this.map && this._nearbyTileLayer) {
+            this.map.removeLayer(this._nearbyTileLayer);
+            this._nearbyTileLayer = this._createMapTileLayer(this.map);
+        }
+    }
+
+    _createMapTileLayer(map, onError) {
+        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        const primaryUrl = dark
+            ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+            : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+        const layer = L.tileLayer(primaryUrl, {
+            subdomains: 'abcd',
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+        }).addTo(map);
+        let fellBack = false;
+        layer.on('tileerror', () => {
+            if (fellBack) { if (onError) onError(); return; }
+            fellBack = true;
+            layer.setUrl('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png');
+        });
+        return layer;
     }
 
     // ==================== QUIRKY PERSONALITY ====================
@@ -3947,9 +4049,14 @@ class PengeDash {
 
     setupOriginPicker() {
         document.getElementById('from-text')?.addEventListener('click', () => this._toggleOriginPicker());
+        document.getElementById('origin-picker-close')?.addEventListener('click', () => this._toggleOriginPicker(false));
         document.getElementById('origin-swap-btn')?.addEventListener('click', () => this.swapJourneyEndpoints());
         document.getElementById('origin-phone')?.addEventListener('click', () => this.setJourneyOrigin('here'));
         document.getElementById('origin-home')?.addEventListener('click', () => this.setJourneyOrigin('home'));
+        document.getElementById('origin-query')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') this._toggleOriginPicker(false);
+        });
+        this.updateHeaderLocation?.();
         const work = document.getElementById('origin-work');
         if (work && this.workPlace) {
             work.hidden = false;
@@ -4307,6 +4414,40 @@ class PengeDash {
         return pool.find(s => Number.isFinite(+s.lat) && Number.isFinite(+s.lon) && norm(s.name) === q) || null;
     }
 
+    // Resolve unambiguous canonical London stations/hubs (e.g. "Victoria",
+    // "London Victoria", "London Bridge", "King's Cross") directly to their TfL
+    // ICS/interchange ID so TfL Journey Planner doesn't return 17 unrelated places.
+    _resolveCanonicalLondonStation(text) {
+        const datasets = globalThis.JourneyTubeNetwork?.datasets;
+        if (!Array.isArray(datasets) || !datasets.length) return null;
+        const norm = s => String(s || '').toLowerCase()
+            .replace(/\b(underground|rail|railway|overground|dlr|elizabeth line|station)\b/g, ' ')
+            .replace(/['’.]/g, '')
+            .replace(/\s+/g, ' ').trim();
+        let q = norm(text);
+        if (!q) return null;
+        const aliases = {
+            'london victoria': 'victoria',
+            'london waterloo': 'waterloo',
+            'london paddington': 'paddington',
+            'london euston': 'euston',
+            'london liverpool street': 'liverpool street',
+            'london charing cross': 'charing cross',
+            'london cannon street': 'cannon street',
+            'london blackfriars': 'blackfriars',
+            'london marylebone': 'marylebone',
+            'london st pancras': 'kings cross & st pancras international',
+            'st pancras': 'kings cross & st pancras international',
+            'st pancras international': 'kings cross & st pancras international',
+            'kings cross': 'kings cross & st pancras international',
+            'kings cross st pancras': 'kings cross & st pancras international'
+        };
+        if (aliases[q]) q = aliases[q];
+        const stations = datasets.flatMap(line => line.data?.stations || []);
+        const exact = stations.find(s => norm(s.name) === q && /^\d{1,12}$/.test(String(s.icsId || '')));
+        return exact ? String(exact.icsId) : null;
+    }
+
     async planJourney(destination, opts = {}) {
         this.hideAutocomplete();
         const revision = this._journeySearchRevision = (this._journeySearchRevision || 0) + 1;
@@ -4399,8 +4540,9 @@ class PengeDash {
             // station's name matches what was typed, route to its coordinates instead
             // of trusting that disambiguation at all.
             const knownStation = opts.destPlace ? null : this._resolveKnownLocalStation(destination);
+            const canonicalHubId = opts.destPlace ? null : this._resolveCanonicalLondonStation(destination);
             const selected = this._selectedDestination?.label === destination ? this._selectedDestination.id : null;
-            const to = opts.destParameter ? encodeURIComponent(opts.destParameter) : selected ? encodeURIComponent(selected) : opts.destPlace
+            const to = opts.destParameter ? encodeURIComponent(opts.destParameter) : selected ? encodeURIComponent(selected) : canonicalHubId ? encodeURIComponent(canonicalHubId) : opts.destPlace
                 ? (opts.destPlace.postcode ? opts.destPlace.postcode.replace(/\s/g, '') : `${opts.destPlace.lat},${opts.destPlace.lon}`)
                 : (knownStation ? `${knownStation.lat},${knownStation.lon}` : encodeURIComponent(destination));
 
@@ -4424,9 +4566,15 @@ class PengeDash {
                 data.toLocationDisambiguation.disambiguationOptions &&
                 data.toLocationDisambiguation.disambiguationOptions.length > 0) {
 
-                const stationScore = o => o.place?.placeType === 'StopPoint' && (o.place.modes || []).some(m => ['tube', 'national-rail', 'overground', 'dlr', 'elizabeth-line', 'tram'].includes(m)) ? 1 : 0;
+                const qNorm = String(destination || '').toLowerCase().trim();
+                const stationScore = o => {
+                    const name = String(o.place?.commonName || '').toLowerCase();
+                    const isRail = o.place?.placeType === 'StopPoint' && (o.place.modes || []).some(m => ['tube', 'national-rail', 'overground', 'dlr', 'elizabeth-line', 'tram'].includes(m));
+                    const exactStart = qNorm && (name.startsWith(qNorm) || name.startsWith(`london ${qNorm}`));
+                    return (isRail ? 2 : 0) + (exactStart ? 1 : 0);
+                };
                 const options = data.toLocationDisambiguation.disambiguationOptions.filter(o => typeof o.parameterValue === 'string' && o.parameterValue.length <= 200)
-                    .sort((a, b) => stationScore(b) - stationScore(a)).slice(0, 10);
+                    .sort((a, b) => stationScore(b) - stationScore(a)).slice(0, 6);
                 resultsContainer.classList.remove('jp-loading-overlay');
                 resultsContainer.innerHTML = '<h3>Which destination?</h3><p class="origin-note">Choose the exact place. We will not guess the first match.</p><div class="origin-candidates">' + options.map((o, i) => `<button type="button" data-destination-choice="${i}">${this.escapeHtml(o.place?.commonName || o.parameterValue)}</button>`).join('') + '</div>';
                 resultsContainer.querySelectorAll('[data-destination-choice]').forEach(b => b.addEventListener('click', () => {
@@ -4529,10 +4677,15 @@ class PengeDash {
             const walkTotal = walks[index];
             // Where you board the first train + a live platform slot (filled async).
             const board = this._boardingLeg(journey);
-            const boardLine = board && board.station
-                ? `<div class="route-board">🚉 Board at <b>${this.escapeHtml(board.station)}</b><span class="jp-plat" data-fmt="short" data-lat="${board.lat}" data-lon="${board.lon}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}"></span></div>
-                    <div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`
+            const busLineHint = board && board.busStop
+                ? `<div class="route-bus-stop">🚌 Catch <b>${this.escapeHtml(board.busStop.line || 'bus')}</b> at ${this.escapeHtml(board.busStop.stopName)}${board.busStop.stopLetter ? ` · <b class="rc-plat-badge">Stop ${this.escapeHtml(board.busStop.stopLetter)}</b>` : ''}</div>`
                 : '';
+            const usualPlat = board && board.station ? this._usualPlatformHint(board.station, board.dest, board.direction) : null;
+            const initialPlatHtml = usualPlat ? ` · <b class="rc-plat-badge--usual" title="Usual platform for this direction — check station board">Usually P${this.escapeHtml(usualPlat)}</b>` : '';
+            const boardLine = board && board.station
+                ? `${busLineHint}<div class="route-board">🚉 Board at <b>${this.escapeHtml(board.station)}</b><span class="jp-plat" data-fmt="short" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-station="${this.escapeAttr(board.station)}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}">${initialPlatHtml}</span></div>
+                    <div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`
+                : busLineHint;
             return `
                 <div class="route-card ${tag ? tag.cls : ''}" data-index="${index}">
                     ${tag ? `<span class="route-tag">${tag.label}</span>` : ''}
@@ -4636,50 +4789,104 @@ class PengeDash {
     // platform number, matched by scheduled departure time. Runs after the journey
     // card renders so it never blocks the UI. Leaves the slot blank if the backend
     // has no live board for that station yet (it warms on first request).
+    _usualPlatformHint(stationName, dest = '', direction = '') {
+        const st = String(stationName || '').toLowerCase();
+        const toward = `${dest || ''} ${direction || ''}`.toLowerCase();
+        if (!st || !toward) return null;
+        if (st.includes('penge east')) {
+            if (/victoria|brixton|herne hill|sydenham hill|west dulwich|london|blackfriars|city thameslink|st pancras/.test(toward)) return '1';
+            if (/orpington|beckenham|bromley|kent house|shortlands|bickley|sevenoaks|dover|ramsgate/.test(toward)) return '2';
+        }
+        if (st.includes('penge west') || st.includes('anerley')) {
+            if (/london bridge|highbury|dalston|canada water|forest hill|new cross|shoreditch|whitechapel|victoria/.test(toward)) return '1';
+            if (/croydon|crystal palace|norwood|sutton|caterham|tattenham|coulsdon|epsom/.test(toward)) return '2';
+        }
+        return null;
+    }
+
+    async _fetchLiveBoardForSlot({ lat, lon, stopId, mode, lineId, station }) {
+        const darwinModes = ['national-rail', 'overground', 'elizabeth-line', 'tflrail'];
+        let darwinResult = { error: false, departures: [] };
+        if (darwinModes.includes(mode) && lat && lon) {
+            const recentlyEmpty = Date.now() - (this._darwinEmptyAt || 0) < 60000;
+            darwinResult = await this._fetchDarwinBoardWithRetry(lat, lon, { retry: !recentlyEmpty });
+            if (!darwinResult.error && !darwinResult.departures.length) {
+                this._darwinEmptyAt = Date.now();
+            }
+        }
+        if (!darwinResult.error && darwinResult.departures.length) {
+            return { ...darwinResult, source: 'darwin' };
+        }
+        if (stopId) {
+            try {
+                const tfl = await this._fetchStopArrivals(stopId);
+                const filtered = lineId
+                    ? tfl.filter(d => !d.lineId || d.lineId.toLowerCase() === lineId.toLowerCase() || (d.line || '').toLowerCase().includes(lineId.toLowerCase()))
+                    : tfl;
+                const rows = (filtered.length ? filtered : tfl).map(d => ({
+                    destination: d.dest || d.destName || 'Train',
+                    dest: d.dest || d.destName || 'Train',
+                    platform: d.platform || '-',
+                    platformDir: d.platformDir || '',
+                    line: d.line || '',
+                    lineId: d.lineId || '',
+                    scheduledTime: d.scheduledTime || '',
+                    expectedTime: d.expectedTime || d.scheduledTime || '',
+                    mins: d.mins,
+                    due: d.due,
+                    cancelled: !!d.cancelled
+                }));
+                if (rows.length) return { error: false, departures: rows, source: 'tfl' };
+            } catch (e) { /* fall through */ }
+        }
+        return { ...darwinResult, source: 'darwin' };
+    }
+
     async _enrichJourneyPlatforms() {
         const toMins = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
-        // One selector for both surfaces: the results-card slots (data-fmt="short",
-        // render "P4") and the detail-timeline slots (data-fmt="long", "Platform 4").
-        // Cache boards per lat/lon so several cards for the same station fetch once.
         const slots = [...document.querySelectorAll('.jp-plat[data-lat]')];
         const nextTrainSlots = [...document.querySelectorAll('.jp-next-trains[data-lat]')];
         const boardCache = new Map();
-        const fetchBoard = (lat, lon) => {
-            const key = `${lat},${lon}`;
-            if (!boardCache.has(key)) boardCache.set(key, this._fetchDarwinBoardWithRetry(lat, lon));
+        const fetchBoard = (lat, lon, meta = {}) => {
+            const key = `${lat},${lon},${meta.stopId || ''},${meta.mode || ''}`;
+            if (!boardCache.has(key)) boardCache.set(key, this._fetchLiveBoardForSlot({ lat, lon, ...meta }));
             return boardCache.get(key);
         };
         const helper = globalThis.JourneyGuidance;
         await Promise.all(slots.map(async slot => {
-            const { lat, lon, time, fmt, dest } = slot.dataset;
+            const { lat, lon, time, fmt, dest, direction, station, stopId, mode, lineId } = slot.dataset;
             if (!lat || !lon || !time) return;
             try {
-                const board = await fetchBoard(lat, lon);
+                const board = await fetchBoard(lat, lon, { stopId, mode, lineId, station });
                 const deps = board.error ? [] : board.departures;
-                const withPlat = deps.filter(d => d.platform && d.platform !== '-' && d.scheduledTime);
+                const withPlat = deps.filter(d => d.platform && d.platform !== '-');
                 if (withPlat.length) {
-                    // Platform badge stays cosmetic: exact scheduled-time match first,
-                    // else the closest within 3 minutes — fine for a "P4" label, NOT
-                    // tight enough to also drive a "live" time claim (see below).
                     let plat = withPlat.find(d => d.scheduledTime === time);
-                    if (!plat) {
+                    if (!plat && withPlat.some(d => d.scheduledTime)) {
+                        const timed = withPlat.filter(d => d.scheduledTime);
                         const target = toMins(time);
-                        withPlat.sort((a, b) => Math.abs(toMins(a.scheduledTime) - target) - Math.abs(toMins(b.scheduledTime) - target));
-                        if (Math.abs(toMins(withPlat[0].scheduledTime) - target) <= 3) plat = withPlat[0];
+                        timed.sort((a, b) => Math.abs(toMins(a.scheduledTime) - target) - Math.abs(toMins(b.scheduledTime) - target));
+                        if (Math.abs(toMins(timed[0].scheduledTime) - target) <= 4) plat = timed[0];
                     }
+                    if (!plat && (dest || direction)) {
+                        plat = withPlat.find(d => this._journeyNamesMatch(d.destination || d.dest, dest) || this._journeyNamesMatch(d.destination || d.dest, direction));
+                    }
+                    if (!plat && board.source === 'tfl') plat = withPlat[0];
                     if (plat) {
                         const p = this.escapeHtml(String(plat.platform));
                         slot.innerHTML = fmt === 'short'
                             ? ` · <b class="rc-plat-badge">P${p}</b>`
                             : ` · <b class="tl-plat-badge">Platform ${p}</b>`;
                     }
+                } else {
+                    const usual = this._usualPlatformHint(station, dest, direction);
+                    if (usual) {
+                        const p = this.escapeHtml(usual);
+                        slot.innerHTML = fmt === 'short'
+                            ? ` · <b class="rc-plat-badge--usual" title="Usual platform for this direction — check station board">Usually P${p}</b>`
+                            : ` · <b class="rc-plat-badge--usual">Usually Platform ${p} · check board</b>`;
+                    }
                 }
-                // Reconcile the results-card countdown (schedule-only by default) with a
-                // LIVE departure so it never quietly disagrees with the Details screen
-                // (Fix 2) — but only ever claim "live" on a high-confidence match
-                // (Defect 3): exact scheduled-time match, or a tight (<=1 min) match
-                // corroborated by destination. A fuzzy nearest-in-3-minutes match is
-                // fine for the cosmetic platform badge above, not for a time claim.
                 if (fmt === 'short' && helper && typeof helper.selectConfidentDeparture === 'function') {
                     const now = Date.now();
                     const confident = helper.selectConfidentDeparture(deps, time, dest, now);
@@ -4693,12 +4900,6 @@ class PengeDash {
                                 ? helper.resolveLeaveCountdown(scheduleEpoch, resolvedBoard.epochMs)
                                 : { epochMs: resolvedBoard.epochMs, source: 'live' };
                             if (resolved.source === 'live' && Number.isFinite(resolved.epochMs)) {
-                                // The card's countdown is "leave home", NOT "train departs": a
-                                // trip with a 14-min walk to Anerley must say leave at 10:43, not
-                                // 10:57. Overwriting it with the train's live time made people
-                                // leave too late for every journey that starts with a walk or bus.
-                                // Live data only confirms the train; a delay is shown beside it but
-                                // never pushes the leave time later (estimates can shrink).
                                 const tagEl = card && card.querySelector('[data-role="route-leave-tag"]');
                                 const trainSched = toMins(confident.scheduledTime);
                                 const trainLive = toMins(new Date(resolved.epochMs).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
@@ -4718,47 +4919,42 @@ class PengeDash {
         await Promise.all(nextTrainSlots.map(slot => this._renderCardNextTrains(slot, fetchBoard)));
     }
 
-    // "Next trains from Anerley" mini-board on the results card / journey detail
-    // board line — the up-front answer to "what's actually coming up at the
-    // station I board at", not buried behind a tap into Details. Filters to
-    // departures that go this journey's way; on a genuinely dead backend or a
-    // cold (not-yet-warmed) station it says so plainly rather than showing
-    // nothing (a blank slot reads as "no trains", which is a false negative).
     async _renderCardNextTrains(slot, fetchBoard) {
-        const { lat, lon, time, dest, direction, station } = slot.dataset;
+        const { lat, lon, time, dest, direction, station, stopId, mode, lineId } = slot.dataset;
         if (!lat || !lon) return;
         const label = station || 'this station';
         let board;
-        try { board = await fetchBoard(lat, lon); } catch (e) { board = { error: true, departures: [] }; }
+        try { board = await fetchBoard(lat, lon, { stopId, mode, lineId, station }); } catch (e) { board = { error: true, departures: [] }; }
         if (!board || board.error) {
             slot.innerHTML = `<div class="jp-nt-error">🚉 Live trains from ${this.escapeHtml(label)} are unavailable right now — check the departure boards at the station.</div>`;
             return;
         }
         const all = Array.isArray(board.departures) ? board.departures : [];
         if (!all.length) {
-            slot.innerHTML = `<div class="jp-nt-loading">🚉 No live departures from ${this.escapeHtml(label)} showing yet — check back closer to travelling.</div>`;
+            slot.innerHTML = `<div class="jp-nt-loading">🚉 Live National Rail feed for ${this.escapeHtml(label)} is currently offline — check station boards before boarding.</div>`;
             return;
         }
         const now = Date.now();
         const plannedClock = this._clockMinutes(time);
-        // Only trains the traveller can actually reach: if earlier legs (a bus,
-        // a walk) get them to the platform at 10:53, a 10:20 train is noise.
-        // Filter BEFORE capping to 8, or eight too-early trains crowd out every
-        // catchable one — and the name-match fallback below must obey it too.
         const reachable = all.filter(d => {
             if (d.cancelled) return false;
-            if (!Number.isFinite(plannedClock)) return true;
+            if (!Number.isFinite(plannedClock) || board.source === 'tfl') return true;
             let rel = this._clockMinutes(d.expectedTime || d.scheduledTime) - plannedClock;
             if (rel < -720) rel += 1440;
             return !Number.isFinite(rel) || rel >= -2;
         });
-        let relevant = await this._filterCompatibleDarwinDepartures(
-            reachable.slice(0, 8), { fromName: label, toName: dest, direction, plannedClock });
+        let relevant = board.source === 'darwin'
+            ? await this._filterCompatibleDarwinDepartures(
+                reachable.slice(0, 8), { fromName: label, toName: dest, direction, plannedClock })
+            : reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
+                this._journeyNamesMatch(d.destination || d.dest, direction) ||
+                (d.platformDir && direction && d.platformDir.toLowerCase().includes(direction.toLowerCase().split(' ')[0])));
         if (!relevant.length) {
-            // Cheap fallback: destination/direction name match only (no calling-
-            // points fetch) rather than showing an unrelated board with nothing.
             relevant = reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
                 this._journeyNamesMatch(d.destination || d.dest, direction));
+        }
+        if (!relevant.length && board.source === 'tfl') {
+            relevant = reachable.slice(0, 3);
         }
         if (!relevant.length) {
             const which = Number.isFinite(plannedClock) && time ? `your ${this.escapeHtml(time)} train` : 'your train';
@@ -4766,8 +4962,8 @@ class PengeDash {
             return;
         }
         const rows = relevant.slice(0, 4).map(d => {
-            const mins = this._minutesUntilClock(d.expectedTime || d.scheduledTime, now);
-            const dueEpoch = Number.isFinite(mins) ? now + mins * 60000 : null;
+            const mins = Number.isFinite(d.mins) ? d.mins : this._minutesUntilClock(d.expectedTime || d.scheduledTime, now);
+            const dueEpoch = Number.isFinite(d.due) ? d.due : (Number.isFinite(mins) ? now + mins * 60000 : null);
             const cancelled = !!d.cancelled;
             const delayed = !cancelled && d.expectedTime && d.scheduledTime && d.expectedTime !== d.scheduledTime;
             let lateBy = delayed ? this._clockMinutes(d.expectedTime) - this._clockMinutes(d.scheduledTime) : 0;
@@ -4825,20 +5021,26 @@ class PengeDash {
     // (the station + scheduled time we can resolve a live platform for). null if the
     // journey has no such leg (e.g. bus/tube only).
     _boardingLeg(journey) {
-        const DARWIN_MODES = ['national-rail', 'overground', 'elizabeth-line', 'tflrail'];
-        const leg = (journey.legs || []).find(l =>
-            DARWIN_MODES.includes(l.mode?.id) && l.departurePoint &&
+        const RAIL_MODES = ['national-rail', 'overground', 'elizabeth-line', 'tflrail', 'tube', 'dlr', 'tram'];
+        const legs = journey.legs || [];
+        const busLeg = legs.find(l => l.mode?.id === 'bus' && l.departurePoint);
+        const busStop = busLeg ? {
+            line: busLeg.routeOptions?.[0]?.name || '',
+            stopName: this.cleanStationName(busLeg.departurePoint.commonName || ''),
+            stopLetter: (busLeg.departurePoint.stopLetter || busLeg.departurePoint.platformName || '').replace(/^Stop\s+/i, '').trim()
+        } : null;
+        const leg = legs.find(l =>
+            RAIL_MODES.includes(l.mode?.id) && l.departurePoint &&
             Number.isFinite(l.departurePoint.lat) && Number.isFinite(l.departurePoint.lon));
-        if (!leg) return null;
+        if (!leg) return busStop ? { station: '', busStop } : null;
         const dp = leg.departurePoint;
         const time = leg.departureTime
             ? new Date(leg.departureTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
-        // Destination of THIS leg (where it ends), carried through so a live-board
-        // lookup can corroborate which departure is really ours before ever calling
-        // it "live" — see _enrichJourneyPlatforms.
         const dest = this.cleanStationName((leg.arrivalPoint && leg.arrivalPoint.commonName) || '');
-        const direction = (leg.routeOptions?.[0]?.direction || leg.routeOptions?.[0]?.destination || '');
-        return { station: this.cleanStationName(dp.commonName || ''), lat: dp.lat, lon: dp.lon, time, dest, direction };
+        const direction = (leg.routeOptions?.[0]?.direction || leg.routeOptions?.[0]?.directions?.[0] || leg.routeOptions?.[0]?.destination || '');
+        const naptanId = dp.naptanId || dp.individualStopId || dp.id || '';
+        const lineId = leg.routeOptions?.[0]?.lineIdentifier?.id || '';
+        return { station: this.cleanStationName(dp.commonName || ''), lat: dp.lat, lon: dp.lon, naptanId, mode: leg.mode?.id || '', lineId, time, dest, direction, busStop };
     }
 
     _applyMapFrame() {
@@ -4969,8 +5171,7 @@ class PengeDash {
         const points = legs.flatMap(l => l.points);
         if (!points.length) { status.textContent = 'No usable map geometry was supplied. Follow the Journey tab and station signs.'; return; }
         const map = this._detailMap = L.map('jd-map', { scrollWheelZoom: false });
-        const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors', maxZoom: 19 }).addTo(map);
-        tiles.on('tileerror', () => { if (this._detailMap === map) status.textContent = 'Some map tiles could not load. Route steps remain available in Journey.'; });
+        this._createMapTileLayer(map, () => { if (this._detailMap === map) status.textContent = 'Some map tiles could not load. Route steps remain available in Journey.'; });
         const bounds = L.latLngBounds(points).pad(0.12);
         const fit = () => { map.invalidateSize(); map.fitBounds(bounds, { maxZoom: 16 }); };
         this._detailMapFit = fit;
@@ -5378,8 +5579,21 @@ class PengeDash {
     async _guidedTflDepartures(segment, helper, now) {
         if (!segment.departureStopId) return { compatible: [], all: [] };
         try {
-            const raw = await fetch(`https://api.tfl.gov.uk/StopPoint/${encodeURIComponent(segment.departureStopId)}/Arrivals${this._tflAuth()}`)
-                .then(r => r.ok ? r.json() : []);
+            const [arrivals, railDeps] = await Promise.all([
+                fetch(`https://api.tfl.gov.uk/StopPoint/${encodeURIComponent(segment.departureStopId)}/Arrivals${this._tflAuth()}`)
+                    .then(r => r.ok ? r.json() : []).catch(() => []),
+                /^910G/i.test(segment.departureStopId) ? this._fetchTflArrivalDepartures(segment.departureStopId) : Promise.resolve([])
+            ]);
+            const synth = (railDeps || []).map(d => ({
+                lineId: d.lineId,
+                lineName: d.line,
+                destinationName: d.destName || d.dest,
+                platformName: d.platformDir || (d.platform && d.platform !== '-' ? `Platform ${d.platform}` : ''),
+                expectedArrival: Number.isFinite(d.due) ? new Date(d.due).toISOString() : undefined,
+                timeToStation: Number.isFinite(d.mins) ? d.mins * 60 : undefined,
+                vehicleId: d.vehicleId || `${d.lineId}-${d.scheduledTime}-${d.dest}`
+            }));
+            const raw = [...(Array.isArray(arrivals) ? arrivals : []), ...synth];
             const all = this._allCurrentTflDepartures(raw, now);
             if (helper && typeof helper.normalizeTflDepartures === 'function') {
                 const normalized = helper.normalizeTflDepartures(raw, segment, now);
@@ -5587,10 +5801,22 @@ class PengeDash {
     _renderGuidedPlatform(index, departures, segment, isFuture = false) {
         const slot = document.querySelector(`[data-guidance-platform="${index}"]`);
         if (!slot) return;
-        if (segment?.mode === 'bus') { slot.innerHTML = ''; return; }
+        if (segment?.mode === 'bus') {
+            const letter = (segment.stopLetter || '').replace(/^Stop\s+/i, '').trim();
+            slot.innerHTML = letter ? `<b class="tl-plat-badge">Stop ${this.escapeHtml(letter)}</b>` : '';
+            return;
+        }
         const platform = (departures || []).find(d => d.platform && d.platform !== '-')?.platform;
-        slot.innerHTML = platform ? `<b class="tl-plat-badge">Current platform ${this.escapeHtml(String(platform))}</b>`
-            : (isFuture ? '<span>Platform available closer to departure</span>' : '<span>Current platform not yet shown</span>');
+        if (platform) {
+            slot.innerHTML = `<b class="tl-plat-badge">Current platform ${this.escapeHtml(String(platform))}</b>`;
+            return;
+        }
+        const usual = this._usualPlatformHint(segment?.fromName, segment?.toName, segment?.direction);
+        if (usual) {
+            slot.innerHTML = `<b class="rc-plat-badge--usual">Usually Platform ${this.escapeHtml(usual)} · check station board</b>`;
+            return;
+        }
+        slot.innerHTML = isFuture ? '<span>Platform available closer to departure</span>' : '<span>Current platform not yet shown</span>';
     }
 
     // ==================== LIVE JOURNEY (follow-along) ====================
@@ -6035,8 +6261,10 @@ class PengeDash {
 
     // ==================== MAP (Leaflet) ====================
     setupNearbyLocation() {
-        document.getElementById('nearby-here')?.addEventListener('click', () => this.locateMe());
+        document.getElementById('nearby-here')?.addEventListener('click', () => { this._busesPreferHome = false; this.locateMe(); });
         document.getElementById('nearby-home')?.addEventListener('click', () => this.centerOnHome());
+        document.getElementById('buses-here')?.addEventListener('click', () => { this._busesPreferHome = false; this.locateMe({ navigate: false }); });
+        document.getElementById('buses-home')?.addEventListener('click', () => { this._busesPreferHome = true; this.centerOnHome({ navigate: false }); });
         document.querySelectorAll('[data-nearby-mode]').forEach(button => button.addEventListener('click', () => {
             this._nearbyMode = button.dataset.nearbyMode; this.filterNearby();
         }));
@@ -6063,20 +6291,21 @@ class PengeDash {
 
     updateNearbyLocationUI(message) {
         const live = !!this.home?.isCurrentLocation;
-        for (const id of ['nearby-here', 'nearby-home']) {
-            document.getElementById(id)?.setAttribute('aria-pressed', String(id === 'nearby-here' ? live : !live));
+        for (const [hereId, homeId] of [['nearby-here', 'nearby-home'], ['buses-here', 'buses-home']]) {
+            document.getElementById(hereId)?.setAttribute('aria-pressed', String(live));
+            document.getElementById(homeId)?.setAttribute('aria-pressed', String(!live));
         }
         const accuracy = this._nearbyAccuracy > 250 ? ` Approximate fix (+/-${Math.round(this._nearbyAccuracy)} m).` : '';
         const text = message || (live
             ? `Near your phone - fixed at ${new Date(this._nearbyPositionAt || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.${accuracy} Refresh Near me after moving.`
             : `Around ${this.home?.label || this.homeLabel()}. Tap Near me to use this phone's location.`)
             + (this._nearbyPartial ? ' Some nearby transport sources are unavailable.' : '');
-        for (const id of ['nearby-location-status']) {
+        for (const id of ['nearby-location-status', 'buses-location-status']) {
             const node = document.getElementById(id); if (node) node.textContent = text;
         }
     }
 
-    async centerOnHome({ network = false } = {}) {
+    async centerOnHome({ network = false, navigate = true } = {}) {
         this._geoSelection = (this._geoSelection || 0) + 1;
         this._userPickedLocation = true;
         this._setLocateBusy(false);
@@ -6091,7 +6320,8 @@ class PengeDash {
                 const status = document.getElementById('tube-location-status');
                 if (status) status.textContent = `Schematic station nearest Home: ${this._tubeMap?.focusedStation || 'not available'}. Not a walking-distance map.`;
             }
-            else this.showScreen('nearby');
+            else if (navigate) this.showScreen('nearby');
+            if (this.currentScreen === 'buses') this.renderBusesScreen();
         } catch (error) { this.updateNearbyLocationUI(error.message); }
     }
 
@@ -6107,10 +6337,7 @@ class PengeDash {
         this._mapInit = true;
         const center = this.home ? [this.home.lat, this.home.lon] : [CONFIG.LOCATION.lat, CONFIG.LOCATION.lon];
         this.map = L.map(el, { zoomControl: true, attributionControl: true }).setView(center, 14);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '&copy; OpenStreetMap'
-        }).addTo(this.map);
+        this._nearbyTileLayer = this._createMapTileLayer(this.map);
         this.radiusLayer = L.layerGroup().addTo(this.map);
         this.markersLayer = L.layerGroup().addTo(this.map);
         this.userLayer = L.layerGroup().addTo(this.map);
@@ -6214,6 +6441,7 @@ class PengeDash {
     // AND recentre the whole app (Nearby list + map + journey) on it — not just a
     // temporary map pan. Fast, low-accuracy fix; visible error if it fails.
     async locateMe({ navigate = true, network = false } = {}) {
+        if (this._locatingNearby && !network && !navigate) return this._locatingNearby;
         const report = message => {
             this.updateNearbyLocationUI(message);
             if (network) {
@@ -6230,34 +6458,42 @@ class PengeDash {
         if (navigate && !network) this.showScreen('nearby');
         this._setLocateBusy(true);
         report('Finding your phone location...');
-        try {
-            const pos = await this._acquirePosition();
-            if (selection !== this._geoSelection) return;
-            if (!Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)
-                || Math.abs(pos.coords.latitude) > 90 || Math.abs(pos.coords.longitude) > 180
-                || !Number.isFinite(pos.timestamp) || Date.now() - pos.timestamp > 120000 || pos.timestamp > Date.now() + 10000) {
-                throw new Error('Your phone returned an old or invalid location. Please try again.');
+        const run = (async () => {
+            try {
+                const pos = await this._acquirePosition();
+                if (selection !== this._geoSelection) return;
+                if (!Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)
+                    || Math.abs(pos.coords.latitude) > 90 || Math.abs(pos.coords.longitude) > 180
+                    || !Number.isFinite(pos.timestamp) || Date.now() - pos.timestamp > 120000 || pos.timestamp > Date.now() + 10000) {
+                    throw new Error('Your phone returned an old or invalid location. Please try again.');
+                }
+                const here = [pos.coords.latitude, pos.coords.longitude];
+                this._nearbyPositionAt = pos.timestamp;
+                this._nearbyAccuracy = pos.coords.accuracy;
+                this.currentLocation = { lat: here[0], lon: here[1] };
+                this._currentLocationAt = pos.timestamp;
+                const area = await this.relocateToCoords(here[0], here[1]);
+                if (!area || selection !== this._geoSelection) return;
+                if (this.userLayer && typeof L !== 'undefined') {
+                    this.userLayer.clearLayers();
+                    L.circleMarker(here, { radius: 8, color: '#fff', weight: 3, fillColor: '#2f6bff', fillOpacity: 1 })
+                        .addTo(this.userLayer).bindPopup('You are here');
+                }
+                if (network) this._tubeMap?.focusLocation(here);
+                if (this.currentScreen === 'buses') this.renderBusesScreen();
+                report();
+            } catch (error) {
+                if (selection !== this._geoSelection) return;
+                report(error.code === 1
+                    ? 'Location permission denied. Allow location in browser settings, or use Home / station search. Your previous area is unchanged.'
+                    : error.message || 'Could not get your location. Your previous area is unchanged; tap Near me to retry.');
+            } finally {
+                if (selection === this._geoSelection) this._setLocateBusy(false);
+                if (this._locatingNearby === run) this._locatingNearby = null;
             }
-            const here = [pos.coords.latitude, pos.coords.longitude];
-            this._nearbyPositionAt = pos.timestamp;
-            this._nearbyAccuracy = pos.coords.accuracy;
-            this.currentLocation = { lat: here[0], lon: here[1] };
-            this._currentLocationAt = pos.timestamp;
-            const area = await this.relocateToCoords(here[0], here[1]);
-            if (!area || selection !== this._geoSelection) return;
-            if (this.userLayer && typeof L !== 'undefined') {
-                this.userLayer.clearLayers();
-                L.circleMarker(here, { radius: 8, color: '#fff', weight: 3, fillColor: '#2f6bff', fillOpacity: 1 })
-                    .addTo(this.userLayer).bindPopup('You are here');
-            }
-            if (network) this._tubeMap?.focusLocation(here);
-            report();
-        } catch (error) {
-            if (selection !== this._geoSelection) return;
-            report(error.code === 1
-                ? 'Location permission denied. Allow location in browser settings, or use Home / station search. Your previous area is unchanged.'
-                : error.message || 'Could not get your location. Your previous area is unchanged; tap Near me to retry.');
-        } finally { if (selection === this._geoSelection) this._setLocateBusy(false); }
+        })();
+        this._locatingNearby = run;
+        return run;
     }
 
     drawJourneyRoute(journey, scrollToMap = false) {
