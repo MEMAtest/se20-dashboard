@@ -39,6 +39,26 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptCanOpenWindowsAutomatically(false); settings.setSupportMultipleWindows(false); settings.setGeolocationEnabled(true);
         settings.setSafeBrowsingEnabled(true); settings.setUserAgentString(settings.getUserAgentString() + " JourneyAndroid/" + BuildConfig.VERSION_NAME);
         web.setWebViewClient(new WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (!BuildConfig.STAGED_JOURNEY || !trusted(uri) || !"GET".equals(request.getMethod())) return null;
+                String file = uri.getPath();
+                if ("/".equals(file)) file = "/index.html";
+                // Keep a staged QA build pinned to its packaged files, including after restart.
+                if ("/app-updates.js".equals(file)) return new android.webkit.WebResourceResponse(
+                    "application/javascript", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+                if (file == null || !file.matches("/[a-zA-Z0-9_-]+[.](html|js|css|json|png|svg)")) return null;
+                String mime = java.net.URLConnection.guessContentTypeFromName(file);
+                if (file.endsWith(".js")) mime = "application/javascript";
+                if (file.endsWith(".css")) mime = "text/css";
+                if (file.endsWith(".json")) mime = "application/json";
+                if (file.endsWith(".svg")) mime = "image/svg+xml";
+                try {
+                    return new android.webkit.WebResourceResponse(mime, "UTF-8", getAssets().open(file.substring(1)));
+                } catch (java.io.IOException missing) {
+                    return new android.webkit.WebResourceResponse("text/plain", "UTF-8", null);
+                }
+            }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { loadFailed = false; }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (trusted(request.getUrl())) return false;

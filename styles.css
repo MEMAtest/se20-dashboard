@@ -169,7 +169,7 @@ input { font-family: inherit; }
 .mini-weather { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .route-input { display: flex; gap: 10px; align-items: stretch; }
 .route-input-fields {
-    flex: 1; position: relative;
+    flex: 1; min-width: 0; position: relative;
     background: var(--card-alt); border: 1px solid var(--line);
     border-radius: 14px; padding: 4px 12px;
 }
@@ -194,6 +194,7 @@ input { font-family: inherit; }
     font-size: 16px; line-height: 1; display: flex; align-items: center; justify-content: center;
 }
 .ri-swap {
+    align-self: flex-start; height: 99px; flex-shrink: 0;
     width: 50px; border-radius: 14px; border: none; background: var(--blue); color: #fff;
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 4px 12px rgba(47,107,255,0.35);
@@ -215,6 +216,13 @@ input { font-family: inherit; }
 .origin-search-row { display: flex; gap: 6px; }
 .origin-search-row input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px; background: var(--card); color: var(--text); font: inherit; font-size: 16px; }
 .origin-candidates { display: grid; gap: 7px; margin-top: 10px; }
+#origin-query, #destination-input { scroll-margin-top: 12px; }
+.origin-candidates, #autocomplete-dropdown.visible {
+    max-height: min(300px, 42dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#autocomplete-dropdown.visible { position: static; margin-bottom: 6px; }
 .origin-candidates button { min-height: 48px; text-align: left; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--text); background: var(--card); font: inherit; font-size: 14px; overflow-wrap: anywhere; }
 .origin-candidates span { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
 .origin-note, .origin-status, .origin-search-status { font-size: 12px; line-height: 1.5; color: var(--text-2); margin: 10px 0 0; overflow-wrap: anywhere; }

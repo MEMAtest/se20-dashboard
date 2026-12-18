@@ -261,6 +261,33 @@ test('departed or malformed provider journeys cannot become fresh route options'
     await app.planJourney('Bank'); assert.equal(app.rendered.journeys.length, 1); assert.equal(app.rendered.journeys[0], good);
 });
 
+test('both endpoints have immediate local matches, distinct interchanges and stale-response protection', async () => {
+    const pending = [];
+    const { app, element, context } = harness(() => new Promise(resolve => pending.push(resolve)));
+    context.JourneyTubeNetwork = require('../tube-network.js');
+    app.setupOriginPicker();
+    app.setupAutocomplete();
+    const home = JSON.stringify(app.savedHome);
+    for (const [inputId, listId] of [['origin-query', 'origin-candidates'], ['destination-input', 'autocomplete-dropdown']]) {
+        const input = element(inputId);
+        const list = element(listId);
+        input.value = 'Lo';
+        input.events.input();
+        assert.match(list.innerHTML, /London Bridge/);
+        assert.match(list.innerHTML, /Loughton/);
+        const request = inputId === 'origin-query' ? app.searchJourneyOrigins() : app.fetchAutocompleteSuggestions('Lo');
+        input.value = 'London Br';
+        input.events.input();
+        const latest = list.innerHTML;
+        assert.doesNotMatch(latest, /Loughton/);
+        assert.equal(app.stationMatches('London Br').filter(s => s.icsId === '1000139').length, 1);
+        pending.shift()({ ok: true, json: async () => ({ matches: [{ id: 'OLD', name: 'Old result', lat: 51.5, lon: -0.1 }] }) });
+        await request;
+        assert.equal(list.innerHTML, latest);
+    }
+    assert.equal(JSON.stringify(app.savedHome), home);
+});
+
 test('destination suggestions are keyboard buttons and bind the validated TfL interchange ID', () => {
     const { app, element } = harness();
     const choice = { dataset: { name: 'London Bridge', stopId: '1000139' }, events: {}, addEventListener(k, fn) { this.events[k] = fn; } };

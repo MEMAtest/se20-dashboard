@@ -1,5 +1,8 @@
 plugins { id 'com.android.application' }
 
+// Opt-in acceptance build: test the staged client in WebView before publishing it.
+def stagedJourney = providers.gradleProperty('stagedJourney').isPresent()
+
 android {
     namespace 'com.mema.journey'
     compileSdk 36
@@ -23,8 +26,16 @@ android {
     }
     buildTypes {
         release { minifyEnabled false; signingConfig signingConfigs.release }
-        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        debug {
+            applicationIdSuffix stagedJourney ? '.stationqa' : '.debug'
+            versionNameSuffix stagedJourney ? '-stationqa' : '-debug'
+            buildConfigField 'boolean', 'STAGED_JOURNEY', stagedJourney.toString()
+        }
     }
+    defaultConfig {
+        buildConfigField 'boolean', 'STAGED_JOURNEY', 'false'
+    }
+    if (stagedJourney) sourceSets.debug.assets.srcDir('../../.deploy-assets')
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     buildFeatures { buildConfig true }
     testOptions { unitTests.returnDefaultValues = true }
