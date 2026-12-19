@@ -466,3 +466,21 @@ test('Saved screen keeps Android widgets collapsed inside Settings and Buses inc
     assert.match(html, /id="buses-home"/);
     assert.match(html, /id="origin-picker-close"/);
 });
+
+test('openSearchedStation merges live National Rail departures with TfL arrivals for rail hubs', async () => {
+    const { app } = harness();
+    app.stationData = {};
+    app._fetchStopArrivals = async () => [{ dest: 'Stratford', platform: '4', line: 'Jubilee', lineId: 'jubilee', mins: 2, scheduledTime: '07:30' }];
+    app._fetchDarwinBoardWithRetry = async () => ({
+        error: false,
+        departures: [{ destination: 'London Charing Cross', platform: '9', mins: 1, scheduledTime: '07:29', cancelled: false, delayed: false }]
+    });
+    let opened = null;
+    app.openStopModal = (id, name, isBus) => { opened = { id, name, isBus }; };
+    await app.openSearchedStation('HUBLBG', 'London Bridge', ['national-rail', 'tube'], { lat: 51.505, lon: -0.086 });
+    assert.equal(opened.id, 'HUBLBG');
+    assert.equal(app.stationData.HUBLBG.length, 2);
+    assert.equal(app.stationData.HUBLBG[0].dest, 'London Charing Cross');
+    assert.equal(app.stationData.HUBLBG[0].platform, '9');
+    assert.equal(app.stationData.HUBLBG[1].dest, 'Stratford');
+});

@@ -2405,7 +2405,7 @@ class PengeDash {
 
         const renderMatches = (matches) => {
             dropdown.innerHTML = matches.map(m => `
-                <button type="button" class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}">
+                <button type="button" class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}" data-lat="${m.lat != null ? this.escapeAttr(String(m.lat)) : ''}" data-lon="${m.lon != null ? this.escapeAttr(String(m.lon)) : ''}">
                     <span class="ac-name">${this.escapeHtml(m.name)}</span>
                     <span class="ac-modes">${(m.modes || []).map(x => icons[x] || '').filter(Boolean).join(' ')}</span>
                 </button>`).join('');
@@ -2418,7 +2418,10 @@ class PengeDash {
                     input.value = item.dataset.name;
                     input.blur?.();
                     clearBtn.style.display = 'flex';
-                    await this.openSearchedStation(item.dataset.id, item.dataset.name, (item.dataset.modes || '').split(','));
+                    await this.openSearchedStation(item.dataset.id, item.dataset.name, (item.dataset.modes || '').split(','), {
+                        lat: item.dataset.lat ? Number(item.dataset.lat) : null,
+                        lon: item.dataset.lon ? Number(item.dataset.lon) : null
+                    });
                 });
             });
         };
@@ -2468,15 +2471,56 @@ class PengeDash {
         clearBtn.addEventListener('click', () => { input.value = ''; clearBtn.style.display = 'none'; hide(); input.focus(); });
     }
 
-    // Open a searched station: fetch its live board, then show the modal (with ☆ to save)
-    async openSearchedStation(id, name, modes) {
-        const isBus = (modes || []).includes('bus') && !(modes || []).some(m => ['tube', 'overground', 'dlr', 'elizabeth-line', 'tram', 'national-rail'].includes(m));
+    // Open a searched station: fetch its live board (TfL + National Rail Darwin/Huxley),
+    // then show the modal (with ☆ to save)
+    async openSearchedStation(id, name, modes, { lat = null, lon = null } = {}) {
+        const modeList = (modes || []).filter(Boolean);
+        const isBus = modeList.includes('bus') && !modeList.some(m => ['tube', 'overground', 'dlr', 'elizabeth-line', 'tram', 'national-rail'].includes(m));
+        const hasRail = !isBus && (modeList.includes('national-rail') || /^(HUB|910G)/i.test(id || ''));
+        let rLat = lat, rLon = lon;
+        if (hasRail && (!Number.isFinite(rLat) || !Number.isFinite(rLon))) {
+            const local = this.stationMatches(name || '').find(s => JourneyGuidance.validJourneyCoordinates(s));
+            if (local) { rLat = local.lat; rLon = local.lon; }
+        }
         try {
-            const deps = await this._fetchStopArrivals(id);
+            const [tflDeps, railBoard] = await Promise.all([
+                this._fetchStopArrivals(id).catch(() => []),
+                (hasRail && Number.isFinite(rLat) && Number.isFinite(rLon))
+                    ? this._fetchDarwinBoardWithRetry(rLat, rLon, { retry: false }).catch(() => ({ error: true, departures: [] }))
+                    : Promise.resolve({ error: false, departures: [] })
+            ]);
+            const selfName = (name || '').toLowerCase();
+            const railDeps = (!railBoard.error && Array.isArray(railBoard.departures) ? railBoard.departures : [])
+                .filter(d => typeof d.mins === 'number' && d.mins >= -1)
+                .map(d => ({
+                    dest: d.destination ? this.cleanStationName(d.destination) : null,
+                    platform: (d.platform && d.platform !== '-') ? String(d.platform) : '-',
+                    line: 'National Rail',
+                    lineId: 'national-rail',
+                    mins: Math.max(0, d.mins),
+                    due: Date.now() + Math.max(0, d.mins) * 60000,
+                    scheduledTime: d.scheduledTime || '',
+                    cancelled: !!d.cancelled,
+                    delayed: !!d.delayed,
+                    reason: d.reason || null,
+                    rid: d.rid || null,
+                    exitAdvice: d.exitAdvice || null,
+                    loading: d.loading || null,
+                    association: d.association || null
+                }))
+                .filter(d => d.dest && d.dest.toLowerCase() !== selfName);
+            const merged = [...railDeps, ...(Array.isArray(tflDeps) ? tflDeps : [])];
+            const seen = new Set();
+            const deps = merged.filter(d => {
+                const key = `${(d.dest || '').toLowerCase()}|${d.scheduledTime || d.mins}|${d.platform}`;
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            }).sort((a, b) => a.mins - b.mins);
             if (isBus) { this.busStopData = this.busStopData || {}; this.busStopData[id] = deps; }
             else this.stationData[id] = deps;
         } catch (e) { /* modal will show empty state */ }
-        this._currentModalStop = { id, name, isBus, modes: modes || [] };
+        this._currentModalStop = { id, name, isBus, modes: modeList };
         this.openStopModal(id, name, isBus);
     }
 
