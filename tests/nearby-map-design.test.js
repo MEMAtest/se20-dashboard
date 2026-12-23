@@ -23,6 +23,7 @@ test('the geographic map has a readable surface and legend, with no inverted dar
     assert.match(html, /Rings: 5 &amp; 10 min walk/);
     assert.match(css, /height: clamp\(320px, 48vh, 440px\)/);
     assert.doesNotMatch(css, /hue-rotate\(180deg\) invert\(1\)/);
-    assert.match(source, /basemaps\.cartocdn\.com\/rastertiles\/voyager/);
+    assert.match(source, /server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map/);
+    assert.match(source, /World_Dark_Gray_Base/);
     assert.match(source, /tile\.openstreetmap\.org/);
 });

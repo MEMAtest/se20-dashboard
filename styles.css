@@ -442,8 +442,8 @@ input { font-family: inherit; }
 .leaflet-popup-content { font-family: inherit; font-size: 13px; font-weight: 600; }
 .leaflet-control-zoom a { border-radius: 8px !important; }
 /* Crisp, colourful modern cartography (Carto Voyager / Dark Matter) */
-#map .leaflet-tile-pane, #jd-map .leaflet-tile-pane { filter: saturate(1.12) contrast(1.03); }
-[data-theme="dark"] #map .leaflet-tile-pane, [data-theme="dark"] #jd-map .leaflet-tile-pane { filter: brightness(1.08) contrast(1.04); }
+#map .leaflet-tile-pane, #jd-map .leaflet-tile-pane, #lines-local-map .leaflet-tile-pane { filter: saturate(1.12) contrast(1.03); }
+[data-theme="dark"] #map .leaflet-tile-pane, [data-theme="dark"] #jd-map .leaflet-tile-pane, [data-theme="dark"] #lines-local-map .leaflet-tile-pane { filter: brightness(1.08) contrast(1.04); }
 #map .leaflet-control-zoom, #jd-map .leaflet-control-zoom { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
 #map .leaflet-control-zoom a, #jd-map .leaflet-control-zoom a { width: 40px; height: 40px; line-height: 40px; border-radius: 0 !important; color: var(--text); background: var(--card); }
 #map .leaflet-popup-content-wrapper, #map .leaflet-popup-tip, #jd-map .leaflet-popup-content-wrapper, #jd-map .leaflet-popup-tip { background: var(--card); color: var(--text); }
@@ -1093,6 +1093,25 @@ input { font-family: inherit; }
     display: inline-block; background: var(--blue); color: #fff;
     font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 20px;
 }
+.jp-strip-plat .rc-plat-badge, .jp-strip-plat .rc-plat-badge--usual {
+    margin-left: 4px; font-size: 10.5px; padding: 1px 5px; vertical-align: middle;
+}
+.jp-leg-freq {
+    font-size: 10.5px; font-weight: 700; color: var(--muted); margin-left: 4px;
+}
+.jp-nt-clock {
+    font-variant-numeric: tabular-nums; font-weight: 800; color: var(--text); margin-right: 4px;
+}
+.jp-nt-freq {
+    display: inline-block; font-size: 10.5px; font-weight: 700; color: var(--blue);
+    background: var(--card); border: 1px solid rgba(29,120,255,0.2);
+    padding: 1px 6px; border-radius: 999px; margin-left: 6px;
+}
+.bus-stop-badge {
+    display: inline-block; background: var(--blue-soft, rgba(29,120,255,0.12)); color: var(--blue);
+    font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 6px; margin-right: 4px;
+}
+.bus-station-name { font-weight: 700; color: var(--text); }
 .departure-destination { font-size: 14px; font-weight: 600; }
 .departure-location { font-size: 11.5px; color: var(--muted); }
 .departure-time { text-align: right; }
@@ -1216,7 +1235,26 @@ input { font-family: inherit; }
 .network-saved h3, .network-line-group h3 { font-size: 15px; margin: 0 0 10px; }
 .network-line-group h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .network-line-group h3 > span { color: var(--muted); font-size: 11px; font-weight: 500; }
-.network-line-row { width: 100%; display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; padding: 12px 0; border-top: 1px solid var(--line); }
+.network-line-item { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); }
+.network-line-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; padding: 12px 0; cursor: pointer; }
+.network-line-star { flex-shrink: 0; min-width: 38px; min-height: 38px; border: 1px solid var(--line); background: var(--card-alt); color: var(--muted); border-radius: 50%; font-size: 18px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.network-line-star[aria-pressed="true"] { color: #b77900; border-color: rgba(183,121,0,0.35); background: var(--amber-soft); }
+.lines-near-you:empty { display: none; }
+.lines-near-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 17px; background: var(--card); box-shadow: var(--shadow); margin-bottom: 14px; }
+.lines-near-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.lines-near-head h3 { font-size: 15px; margin: 0; }
+.lines-map-toggle { border: 1px solid var(--line); background: var(--card-alt); color: var(--text); border-radius: 999px; padding: 6px 12px; min-height: 36px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.lines-map-toggle[aria-expanded="true"] { background: var(--blue); color: #fff; border-color: var(--blue); }
+.lines-near-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.lines-near-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-left: 4px solid var(--service-colour, var(--blue)); border-radius: 10px; padding: 7px 10px; min-height: 38px; background: var(--card-alt); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.lines-near-chip b { font-weight: 700; }
+.lines-near-chip small { font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: var(--card); color: var(--text-2); }
+.lines-near-chip.good small { background: var(--green-soft); color: var(--green); }
+.lines-near-chip.warn small { background: var(--amber-soft); color: var(--amber); }
+.lines-near-chip.bad small { background: var(--red-soft); color: var(--red); }
+.lines-fav-alert { margin-bottom: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(229,62,62,0.28); background: var(--red-soft); color: var(--text); font-size: 12.5px; }
+.lines-fav-alert b { color: #b91c1c; display: block; margin-bottom: 4px; }
+#lines-local-map { height: 220px; border-radius: 13px; border: 1px solid var(--line); margin-top: 10px; overflow: hidden; }
 .network-line-row::before { content: ''; width: 6px; min-height: 34px; align-self: stretch; background: var(--service-colour); border-radius: 6px; flex-shrink: 0; }
 .network-line-row > span:first-of-type { flex: 1; min-width: 0; }
 .network-line-row b { display: block; font-size: 14px; }

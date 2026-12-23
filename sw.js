@@ -2,7 +2,7 @@
 const RELEASE_VERSION = '__JOURNEY_RELEASE__';
 const CACHE_VERSION = `web-${RELEASE_VERSION}`;
 importScripts('/transit-data.js?v=__JOURNEY_RELEASE__');
-const TILE_CACHE = 'penge-dash-tiles-v1';
+const TILE_CACHE = 'penge-dash-tiles-v2';
 const MAX_TILES = 300;
 const CACHE_NAME = `penge-dash-${CACHE_VERSION}`;
 const STATIC_ASSETS = [
@@ -99,8 +99,8 @@ self.addEventListener('fetch', event => {
         })());return;
     }
 
-    // Map tiles (CARTO Voyager/Dark Matter + OSM fallback) — cache-first with a capped tile cache (immutable, fail-soft offline)
-    if (url.hostname.includes('tile.openstreetmap.org') || url.hostname.includes('basemaps.cartocdn.com')) {
+    // Map tiles (Esri World Street / Dark Gray + OSM HOT / OSM fallback) — cache-first with a capped tile cache (immutable, fail-soft offline)
+    if (url.hostname.includes('server.arcgisonline.com') || url.hostname.includes('tile.openstreetmap.fr') || url.hostname.includes('tile.openstreetmap.org')) {
         event.respondWith(
             caches.open(TILE_CACHE).then(async cache => {
                 const cached = await cache.match(event.request);

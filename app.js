@@ -222,11 +222,19 @@ class PengeDash {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         const screen = document.getElementById(`screen-${name}`);
         if (screen) screen.classList.add('active');
-        // Sync tab highlights (top tabs only have the 4 main; saved/journey have none)
-        document.querySelectorAll('#top-tabs .top-tab').forEach(b =>
-            b.classList.toggle('active', b.dataset.screen === name));
-        document.querySelectorAll('#bottom-nav .bn-btn').forEach(b =>
-            b.classList.toggle('active', b.dataset.screen === name));
+        // Sync tab highlights and aria-current="page"
+        document.querySelectorAll('#top-tabs .top-tab').forEach(b => {
+            const active = b.dataset.screen === name;
+            b.classList.toggle('active', active);
+            if (active) b.setAttribute('aria-current', 'page');
+            else b.removeAttribute('aria-current');
+        });
+        document.querySelectorAll('#bottom-nav .bn-btn').forEach(b => {
+            const active = b.dataset.screen === name;
+            b.classList.toggle('active', active);
+            if (active) b.setAttribute('aria-current', 'page');
+            else b.removeAttribute('aria-current');
+        });
 
         // Only a popstate replay restores the remembered scroll position — a fresh
         // navigation (tab tap, new search) always starts at the top.
@@ -1050,12 +1058,58 @@ class PengeDash {
         this.openLineDetail(id);
     }
 
+    _localLineIds() {
+        const all = this._networkLines || [];
+        const allIds = new Set(all.map(l => l.id));
+        const found = [];
+        const add = id => { if (id && allIds.has(id) && !found.includes(id)) found.push(id); };
+        (this.nearbyStations || []).forEach(st => {
+            (st.lines || []).forEach(l => add(typeof l === 'string' ? l : l?.id));
+            const modes = st.modes || [];
+            if (modes.includes('overground')) add('windrush');
+            if (modes.includes('tram')) add('tram');
+            if (modes.includes('elizabeth-line')) add('elizabeth');
+            if (modes.includes('dlr')) add('dlr');
+        });
+        if (!found.length) ['windrush', 'southern', 'thameslink', 'southeastern', 'tram'].forEach(add);
+        return found.slice(0, 6);
+    }
+
+    _renderLinesLocalMap() {
+        const el = document.getElementById('lines-local-map');
+        if (!el || typeof L === 'undefined') return;
+        if (this._linesLocalMap) {
+            this._linesLocalMap.remove();
+            this._linesLocalMap = null;
+        }
+        const lat = Number.isFinite(+this.home?.lat) ? +this.home.lat : CONFIG.LOCATION.lat;
+        const lon = Number.isFinite(+this.home?.lon) ? +this.home.lon : CONFIG.LOCATION.lon;
+        const map = L.map(el, { zoomControl: true, attributionControl: true }).setView([lat, lon], 14);
+        this._linesLocalTileLayer = this._createMapTileLayer(map);
+        this._linesLocalMap = map;
+        const onCurrent = !!this.home?.isCurrentLocation;
+        const center = [lat, lon];
+        L.marker(center, { icon: this._mapIcon(onCurrent ? 'here' : 'home'), title: onCurrent ? 'You are here' : (this.home?.label || 'Home'), zIndexOffset: 1000 })
+            .addTo(map).bindPopup(this.escapeHtml(onCurrent ? 'You are here' : (this.home?.label || 'Home')));
+        const bounds = [center];
+        (this.nearbyStations || []).slice(0, 10).forEach(st => {
+            if (!Number.isFinite(+st.lat) || !Number.isFinite(+st.lon)) return;
+            const m = L.marker([+st.lat, +st.lon], { icon: this._mapIcon(this._stationMode(st)), title: st.name }).addTo(map);
+            m.bindPopup(`<b>${this.escapeHtml(st.name)}</b>`);
+            m.on('click', () => this.openStopModal(st.id, st.name, false));
+            bounds.push([+st.lat, +st.lon]);
+        });
+        if (bounds.length > 1) map.fitBounds(L.latLngBounds(bounds).pad(0.22), { maxZoom: 15 });
+        setTimeout(() => map.invalidateSize(), 120);
+    }
+
     _renderNetworkLines() {
         const target = document.getElementById('line-statuses');
         if (!target) return;
         const all = this._networkLines || [];
         const mode = this.networkMode || 'all';
-        const selected = all.filter(line => mode === 'all' || (mode === 'favourites' ? (this._favLineIds || []).includes(line.id) : JourneyNetworkMap.lineMode(line) === mode));
+        const favIds = this._favLineIds || [];
+        const selected = all.filter(line => mode === 'all' || (mode === 'favourites' ? favIds.includes(line.id) : JourneyNetworkMap.lineMode(line) === mode));
         const issues = selected.filter(line => ['bad', 'warn'].includes(JourneyNetworkMap.statusSummary(line).tone));
         const unknown = selected.filter(line => JourneyNetworkMap.statusSummary(line).tone === 'unknown').length;
         const summary = document.getElementById('network-alert-summary');
@@ -1071,6 +1125,44 @@ class PengeDash {
             summary.innerHTML = selected.length ? `<b>${issues.length ? `${issues.length} service${issues.length === 1 ? '' : 's'} with reported changes` : unknown ? 'Some service statuses are unavailable' : 'No disruption reported in this selection'}</b>${issueChips}<span>${unknown ? `${unknown} unknown status${unknown === 1 ? '' : 'es'}. ` : ''}${this._networkStatusSource === 'live' ? 'Latest TfL status response; check your exact service before travelling.' : 'Cached or unavailable status. This is not a fresh service check.'}</span>` : '';
             summary.querySelectorAll('[data-issue-line]').forEach(btn => btn.addEventListener('click', () => this.openLineDetail(btn.dataset.issueLine)));
         }
+        const nearBox = document.getElementById('lines-near-you');
+        if (nearBox) {
+            const favLines = favIds.map(id => all.find(l => l.id === id)).filter(Boolean);
+            const favIssues = favLines.filter(l => ['bad', 'warn'].includes(JourneyNetworkMap.statusSummary(l).tone));
+            const favAlertHtml = favIssues.length
+                ? `<div class="lines-fav-alert" role="status"><b>⚠️ Disruption on your favourite line${favIssues.length === 1 ? '' : 's'}</b><div class="lines-near-chips">${favIssues.map(line => {
+                    const state = JourneyNetworkMap.statusSummary(line);
+                    const colour = JourneyNetworkMap.networkLines.find(([id]) => id === line.id)?.[1] || '#dc2626';
+                    return `<button type="button" class="lines-near-chip ${state.tone}" data-local-line="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><b>${this.escapeHtml(LINE_META[line.id]?.name || line.name)}</b><small>${this.escapeHtml(state.text)}</small></button>`;
+                }).join('')}</div></div>` : '';
+            const localLines = this._localLineIds().map(id => all.find(l => l.id === id)).filter(Boolean);
+            const mapOpen = !!this._linesLocalMapOpen;
+            nearBox.innerHTML = all.length ? `${favAlertHtml}<div class="lines-near-card">
+                <div class="lines-near-head">
+                    <h3>📍 Closest lines to you</h3>
+                    <button type="button" class="lines-map-toggle" id="lines-local-map-toggle" aria-expanded="${mapOpen}" aria-controls="lines-local-map">${mapOpen ? 'Hide map' : 'Local map'}</button>
+                </div>
+                <div class="lines-near-chips">${localLines.map(line => {
+                    const state = JourneyNetworkMap.statusSummary(line);
+                    const colour = JourneyNetworkMap.networkLines.find(([id]) => id === line.id)?.[1] || '#2563eb';
+                    return `<button type="button" class="lines-near-chip ${state.tone}" data-local-line="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><b>${this.escapeHtml(LINE_META[line.id]?.name || line.name)}</b><small>${this.escapeHtml(state.text)}</small></button>`;
+                }).join('')}</div>
+                <div id="lines-local-map" ${mapOpen ? '' : 'hidden'} role="region" aria-label="Map of closest stations and lines"></div>
+            </div>` : '';
+            nearBox.querySelectorAll('[data-local-line]').forEach(btn => btn.addEventListener('click', () => this.openLineDetail(btn.dataset.localLine)));
+            const toggle = document.getElementById('lines-local-map-toggle');
+            if (toggle) {
+                toggle.addEventListener('click', () => {
+                    this._linesLocalMapOpen = !this._linesLocalMapOpen;
+                    const mapEl = document.getElementById('lines-local-map');
+                    toggle.setAttribute('aria-expanded', String(this._linesLocalMapOpen));
+                    toggle.textContent = this._linesLocalMapOpen ? 'Hide map' : 'Local map';
+                    if (mapEl) mapEl.hidden = !this._linesLocalMapOpen;
+                    if (this._linesLocalMapOpen) this._renderLinesLocalMap();
+                });
+                if (mapOpen) this._renderLinesLocalMap();
+            }
+        }
         const source = document.getElementById('network-source-status');
         if (source) source.textContent = this._networkStatusSource === 'live'
             ? `TfL status checked ${this._departureClock(new Date(this._networkStatusAt).toISOString())} London time. Status is network-wide, not a promise about your train.`
@@ -1078,7 +1170,12 @@ class PengeDash {
         const saved = document.getElementById('network-saved');
         if (saved) {
             const stations = (this.favStations || []).filter(s => !s.isBus).slice(0, 8);
-            saved.innerHTML = `<h3>Saved lines &amp; stations</h3><div class="network-saved-pills">${(this._favLineIds || []).map(id => `<button data-saved-line="${this.escapeAttr(id)}">${this.escapeHtml(this.lineDetails?.[id]?.name || id)}</button>`).join('')}${stations.map((s, i) => `<button data-saved-station="${i}">${this.escapeHtml(s.name)}</button>`).join('') || ''}</div>${!stations.length && !(this._favLineIds || []).length ? '<p>Save a line or station using its star.</p>' : ''}`;
+            saved.innerHTML = `<h3>Saved lines &amp; stations</h3><div class="network-saved-pills">${favIds.map(id => {
+                const detail = this.lineDetails?.[id];
+                const tone = detail?.raw ? JourneyNetworkMap.statusSummary(detail.raw).tone : '';
+                const stText = detail?.status && detail.status !== 'Good Service' ? ` · ${detail.status}` : '';
+                return `<button type="button" class="${tone === 'bad' || tone === 'warn' ? 'is-issue' : ''}" data-saved-line="${this.escapeAttr(id)}">★ ${this.escapeHtml(detail?.name || id)}${this.escapeHtml(stText)}</button>`;
+            }).join('')}${stations.map((s, i) => `<button type="button" data-saved-station="${i}">${this.escapeHtml(s.name)}</button>`).join('') || ''}</div>${!stations.length && !favIds.length ? '<p>Tap ☆ next to any line below to pin it here and get instant disruption warnings.</p>' : ''}`;
             saved.querySelectorAll('[data-saved-line]').forEach(b => b.addEventListener('click', () => this.openLineDetail(b.dataset.savedLine)));
             saved.querySelectorAll('[data-saved-station]').forEach(b => b.addEventListener('click', () => this.openStationHub(stations[+b.dataset.savedStation])));
         }
@@ -1089,10 +1186,13 @@ class PengeDash {
                 const state = JourneyNetworkMap.statusSummary(line);
                 const gloss = this._statusGloss(state.text);
                 const colour = JourneyNetworkMap.networkLines.find(([id]) => id === line.id)?.[1] || '#556778';
-                return `<button type="button" class="network-line-row" data-line-id="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span><b>${this.escapeHtml(LINE_META[line.id]?.name || line.name)}</b><small>${this.escapeHtml(gloss || (state.text === 'Good Service' ? 'No disruption reported by TfL' : 'Check service details'))}</small></span><span class="network-status ${state.tone}">${this.escapeHtml(state.text)}</span><span aria-hidden="true">›</span></button>`;
+                const isFav = favIds.includes(line.id);
+                const name = LINE_META[line.id]?.name || line.name;
+                return `<div class="network-line-item"><button type="button" class="network-line-row" data-line-id="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span><b>${this.escapeHtml(name)}</b><small>${this.escapeHtml(gloss || (state.text === 'Good Service' ? 'No disruption reported by TfL' : 'Check service details'))}</small></span><span class="network-status ${state.tone}">${this.escapeHtml(state.text)}</span><span aria-hidden="true">›</span></button><button type="button" class="network-line-star" data-fav-line="${this.escapeAttr(line.id)}" aria-pressed="${isFav}" aria-label="${isFav ? 'Remove' : 'Save'} ${this.escapeAttr(name)} ${isFav ? 'from' : 'to'} favourite lines">${isFav ? '★' : '☆'}</button></div>`;
             }).join('')}</section>`;
-        }).join('') || '<p class="empty-hint">No services in this selection. Save a line first, or select another mode.</p>';
+        }).join('') || '<p class="empty-hint">No services in this selection. Tap ☆ on any line to save it, or select another mode.</p>';
         target.querySelectorAll('[data-line-id]').forEach(button => button.addEventListener('click', () => this.openLineDetail(button.dataset.lineId)));
+        target.querySelectorAll('[data-fav-line]').forEach(button => button.addEventListener('click', () => this._toggleLineFavourite(button.dataset.favLine)));
     }
 
     async _networkJson(path, live = false) {
@@ -1765,7 +1865,7 @@ class PengeDash {
                 rows.push({
                     line: a.line, lineId: a.lineId, dest: a.dest, direction: a.direction,
                     mins: a.mins, due: a.due, vehicleId: a.vehicleId,
-                    stopId: stop.id, stopName: stop.name, walk,
+                    stopId: stop.id, stopName: stop.name, stopIndicator: stop.indicator || '', stopTowards: stop.towards || '', walk,
                     boardIn: a.mins - walk,
                     nextCandidates: laterSame
                 });
@@ -1806,12 +1906,14 @@ class PengeDash {
                 ? `<span class="mins-missed">${catch_.struckMins <= 0 ? 'due' : catch_.struckMins + ' min'}</span>` : '';
             const promoted = catch_.struckMins != null ? (r.nextCandidates || []).find(c => c.mins === catch_.displayMins) : null;
             const dueEpoch = promoted ? promoted.due : r.due;
+            const stopLetter = (r.stopIndicator || '').replace(/^Stop\s+/i, '').trim();
+            const stopBadge = stopLetter ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(stopLetter)}</span>` : '';
             return `
-            <button class="bus-row catch-${catch_.tier}" data-vehicle="${this.escapeAttr(r.vehicleId)}" data-line="${this.escapeAttr(r.line)}" data-lineid="${this.escapeAttr(r.lineId)}" data-dest="${this.escapeAttr(r.dest)}" data-stopid="${this.escapeAttr(r.stopId)}" data-stopname="${this.escapeAttr(r.stopName)}" data-dir="${this.escapeAttr(r.direction || '')}">
+            <button class="bus-row catch-${catch_.tier}" data-vehicle="${this.escapeAttr(r.vehicleId)}" data-line="${this.escapeAttr(r.line)}" data-lineid="${this.escapeAttr(r.lineId)}" data-dest="${this.escapeAttr(r.dest)}" data-stopid="${this.escapeAttr(r.stopId)}" data-stopname="${this.escapeAttr(r.stopName)}" data-stopletter="${this.escapeAttr(stopLetter)}" data-dir="${this.escapeAttr(r.direction || '')}">
                 <span class="bus-line">${this.escapeHtml(r.line)}</span>
                 <span class="bus-mid">
                     <span class="bus-dest">→ ${this.escapeHtml(r.dest)}</span>
-                    <span class="bus-from">from ${this.escapeHtml(r.stopName)} · ${r.walk} min walk ${disrupt}</span>
+                    <span class="bus-from">${stopBadge}<span class="bus-station-name">${this.escapeHtml(r.stopName)}</span> · ${r.walk} min walk ${disrupt}</span>
                     <span class="catch-chip ${catch_.tier}">${catch_.label}</span>
                 </span>
                 <span class="bus-right">
@@ -1824,7 +1926,7 @@ class PengeDash {
         el.querySelectorAll('.bus-row').forEach(btn => btn.addEventListener('click', () => {
             const d = btn.dataset;
             this.openBusTracker({ vehicleId: d.vehicle, line: d.line, lineId: d.lineid, dest: d.dest,
-                stopId: d.stopid, stopName: d.stopname, direction: d.dir });
+                stopId: d.stopid, stopName: d.stopname, stopLetter: d.stopletter || '', direction: d.dir });
         }));
     }
 
@@ -1849,7 +1951,9 @@ class PengeDash {
         this._trackCtx = ctx;
         const modal = document.getElementById('bus-track-modal');
         document.getElementById('bus-track-title').textContent = `🚌 ${ctx.line} → ${ctx.dest}`;
-        document.getElementById('bus-track-sub').textContent = ctx.stopName ? `From ${ctx.stopName}` : 'Live position';
+        document.getElementById('bus-track-sub').textContent = ctx.stopName
+            ? `From ${ctx.stopName}${ctx.stopLetter ? ` (Stop ${ctx.stopLetter})` : ''}`
+            : 'Live position';
         document.getElementById('bus-track-body').innerHTML = '<div class="cp-loading">Locating the bus…</div>';
         modal.classList.add('active');
         this._refreshBusTracker();
@@ -2555,11 +2659,12 @@ class PengeDash {
         this.busStopData = this.busStopData || {};
         this.stationData = this.stationData || {};
 
-        // TfL live arrivals for tube/overground/DLR/Elizabeth/tram stations
+        // Fetch Tube/TfL rail, National Rail Darwin boards, and Bus arrivals in
+        // parallel so Buses render immediately instead of waiting behind rail calls.
         const tflStations = this.nearbyStations.filter(st =>
             (st.modes || []).some(m => ['tube', 'overground', 'dlr', 'elizabeth-line', 'tram'].includes(m)));
 
-        await Promise.all(tflStations.map(async (st) => {
+        const tflPromise = Promise.all(tflStations.map(async (st) => {
             try {
                 const data = await fetch(`https://api.tfl.gov.uk/StopPoint/${st.id}/Arrivals${tflAuth}`).then(r => r.json());
                 const deps = this._mapArrivals(data, false);
@@ -2570,21 +2675,24 @@ class PengeDash {
             } catch (e) { /* skip */ }
         }));
 
-        // National Rail live times + real platform numbers via the Darwin backend,
-        // for every nearby National-Rail station (nationwide). Overlays the TfL data
-        // above where it has platform-bearing departures.
-        await this.fetchNationalRailBoards();
-
-        // Live Tube-station busyness (cached 5 min, non-blocking).
-        this.fetchCrowding();
-
-        // Bus arrivals
-        await Promise.all((this.nearbyBusStops || []).map(async (stop) => {
+        const busPromise = Promise.all((this.nearbyBusStops || []).map(async (stop) => {
             try {
                 const data = await fetch(`https://api.tfl.gov.uk/StopPoint/${stop.id}/Arrivals${tflAuth}`).then(r => r.json());
                 this.busStopData[stop.id] = this._mapArrivals(data, true);
             } catch (e) { /* skip */ }
-        }));
+        })).then(() => {
+            if (this.currentScreen === 'buses') this.renderBusesScreen();
+            this._fetchBusDisruptions();
+        });
+
+        // Live Tube-station busyness (cached 5 min, non-blocking).
+        this.fetchCrowding();
+
+        // Wait for TfL rail first, then overlay Darwin National Rail, while buses run concurrently.
+        await Promise.all([
+            tflPromise.then(() => this.fetchNationalRailBoards()),
+            busPromise
+        ]);
 
         // Build the merged Live-departures list from the per-station data
         const merged = [];
@@ -2829,23 +2937,32 @@ class PengeDash {
             this.map.removeLayer(this._nearbyTileLayer);
             this._nearbyTileLayer = this._createMapTileLayer(this.map);
         }
+        if (changed && this._linesLocalMap && this._linesLocalTileLayer) {
+            this._linesLocalMap.removeLayer(this._linesLocalTileLayer);
+            this._linesLocalTileLayer = this._createMapTileLayer(this._linesLocalMap);
+        }
     }
 
     _createMapTileLayer(map, onError) {
         const dark = document.documentElement.getAttribute('data-theme') === 'dark';
         const primaryUrl = dark
-            ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-            : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+            ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+            : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
         const layer = L.tileLayer(primaryUrl, {
-            subdomains: 'abcd',
-            maxZoom: 19,
-            attribution: '&copy; OpenStreetMap &copy; CARTO'
+            maxZoom: dark ? 16 : 19,
+            attribution: '&copy; Esri &copy; OpenStreetMap contributors'
         }).addTo(map);
-        let fellBack = false;
+        let fallbackStep = 0;
         layer.on('tileerror', () => {
-            if (fellBack) { if (onError) onError(); return; }
-            fellBack = true;
-            layer.setUrl('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png');
+            if (fallbackStep === 0) {
+                fallbackStep = 1;
+                layer.setUrl('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png');
+            } else if (fallbackStep === 1) {
+                fallbackStep = 2;
+                layer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+            } else if (onError) {
+                onError();
+            }
         });
         return layer;
     }
@@ -4759,9 +4876,10 @@ class PengeDash {
                 : '';
             const usualPlat = board && board.station ? this._usualPlatformHint(board.station, board.dest, board.direction) : null;
             const initialPlatHtml = usualPlat ? ` · <b class="rc-plat-badge--usual" title="Usual platform for this direction — check station board">Usually P${this.escapeHtml(usualPlat)}</b>` : '';
+            const boardLineLabel = board && board.lineName ? `<b>${this.escapeHtml(board.lineName)}</b> at ` : 'at ';
             const boardLine = board && board.station
-                ? `${busLineHint}<div class="route-board">🚉 Board at <b>${this.escapeHtml(board.station)}</b><span class="jp-plat" data-fmt="short" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-station="${this.escapeAttr(board.station)}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}">${initialPlatHtml}</span></div>
-                    <div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`
+                ? `${busLineHint}<div class="route-board">🚉 Board ${boardLineLabel}<b>${this.escapeHtml(board.station)}</b><span class="jp-plat" data-fmt="short" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-station="${this.escapeAttr(board.station)}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}">${initialPlatHtml}</span></div>
+                    <div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-line-name="${this.escapeAttr(board.lineName || '')}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`
                 : busLineHint;
             return `
                 <div class="route-card ${tag ? tag.cls : ''}" data-index="${index}">
@@ -4773,7 +4891,7 @@ class PengeDash {
                         </div>
                         ${status.label ? `<span class="route-status ${status.cls}">${status.label}</span>` : ''}
                     </div>
-                    <div class="route-modes">${this.buildModeStrip(journey)}</div>
+                    <div class="route-modes">${this.buildModeStrip(journey, board, usualPlat)}</div>
                     ${boardLine}
                     <div class="route-meta">Leave ${leaveMins > 90
                         // Far ahead (e.g. planning tonight for the morning): a clock time,
@@ -4836,13 +4954,15 @@ class PengeDash {
         return { cls, label: cls === 'warn' ? 'Minor delays' : cls === 'bad' ? 'Disruption' : null };
     }
 
-    buildModeStrip(journey) {
+    buildModeStrip(journey, board = null, usualPlat = null) {
+        const RAIL_MODES = ['national-rail', 'overground', 'elizabeth-line', 'tflrail', 'tube', 'dlr', 'tram'];
         const parts = [];
+        let railLegSeen = false;
         (journey.legs || []).forEach(leg => {
             const mode = leg.mode?.id || 'walking';
             const dur = leg.duration || 0;
             if (mode === 'walking') {
-                if (dur >= 2) parts.push(`<span class="route-mode-seg">🚶 ${dur} min</span>`);
+                if (dur >= 1) parts.push(`<span class="route-mode-seg">🚶 ${dur} min</span>`);
             } else if (mode === 'cycle') {
                 parts.push(`<span class="route-mode-seg">🚲 ${dur} min</span>`);
             } else if (mode === 'bus') {
@@ -4850,7 +4970,19 @@ class PengeDash {
                 parts.push(`<span class="route-mode-seg"><span class="bus-badge">${this.escapeHtml(line)}</span> Bus</span>`);
             } else {
                 const line = leg.routeOptions?.[0]?.name || mode;
-                parts.push(`<span class="route-mode-seg">${this._routeRoundel(mode)} ${this.escapeHtml(line)}</span>`);
+                if (!railLegSeen && RAIL_MODES.includes(mode)) {
+                    railLegSeen = true;
+                    const platSeed = usualPlat ? `<b class="rc-plat-badge--usual">P${this.escapeHtml(usualPlat)}</b>` : '';
+                    parts.push(`<span class="route-mode-seg">${this._routeRoundel(mode)} ${this.escapeHtml(line)}<span class="jp-strip-plat">${platSeed}</span></span>`);
+                } else {
+                    const dp = leg.departurePoint || {};
+                    const stopId = dp.naptanId || dp.individualStopId || dp.id || '';
+                    const lineId = leg.routeOptions?.[0]?.lineIdentifier?.id || '';
+                    const freqSlot = (stopId && ['tube', 'overground', 'dlr', 'elizabeth-line', 'tram'].includes(mode))
+                        ? `<span class="jp-leg-freq" data-stop-id="${this.escapeAttr(stopId)}" data-line-id="${this.escapeAttr(lineId)}" data-mode="${this.escapeAttr(mode)}"></span>`
+                        : '';
+                    parts.push(`<span class="route-mode-seg">${this._routeRoundel(mode)} ${this.escapeHtml(line)}${freqSlot}</span>`);
+                }
             }
         });
         return parts.join('<span class="route-sep">›</span>') || '<span class="route-mode-seg">🚶 Walk</span>';
@@ -4950,6 +5082,10 @@ class PengeDash {
                         slot.innerHTML = fmt === 'short'
                             ? ` · <b class="rc-plat-badge">P${p}</b>`
                             : ` · <b class="tl-plat-badge">Platform ${p}</b>`;
+                        if (fmt === 'short') {
+                            const stripPlat = slot.closest('.route-card')?.querySelector('.jp-strip-plat');
+                            if (stripPlat) stripPlat.innerHTML = `<b class="rc-plat-badge">P${p}</b>`;
+                        }
                     }
                 } else {
                     const usual = this._usualPlatformHint(station, dest, direction);
@@ -4989,52 +5125,101 @@ class PengeDash {
                 }
             } catch (e) { /* leave slot blank on failure */ }
         }));
-        await Promise.all(nextTrainSlots.map(slot => this._renderCardNextTrains(slot, fetchBoard)));
+        await Promise.all([
+            ...nextTrainSlots.map(slot => this._renderCardNextTrains(slot, fetchBoard)),
+            ...this._enrichConnectingLegCadence()
+        ]);
+    }
+
+    _enrichConnectingLegCadence() {
+        const freqSlots = [...document.querySelectorAll('.jp-leg-freq[data-stop-id]')];
+        const stopCache = new Map();
+        return freqSlots.map(async slot => {
+            const { stopId, lineId } = slot.dataset;
+            if (!stopId) return;
+            try {
+                if (!stopCache.has(stopId)) stopCache.set(stopId, this._fetchStopArrivals(stopId).catch(() => []));
+                const arrivals = await stopCache.get(stopId);
+                const mine = lineId
+                    ? arrivals.filter(a => !a.lineId || a.lineId.toLowerCase() === lineId.toLowerCase())
+                    : arrivals;
+                const freq = this._frequencyLabel((mine.length ? mine : arrivals).map(a => a.mins));
+                if (freq && freq.everyMin > 0 && freq.everyMin <= 30) {
+                    slot.textContent = `· ~${freq.everyMin}m`;
+                    slot.title = `Runs about every ${freq.everyMin} min`;
+                }
+            } catch (_) { /* skip */ }
+        });
     }
 
     async _renderCardNextTrains(slot, fetchBoard) {
-        const { lat, lon, time, dest, direction, station, stopId, mode, lineId } = slot.dataset;
+        const { lat, lon, time, dest, direction, station, stopId, mode, lineId, lineName } = slot.dataset;
         if (!lat || !lon) return;
         const label = station || 'this station';
+        const linePrefix = lineName ? `${lineName} ` : '';
         let board;
         try { board = await fetchBoard(lat, lon, { stopId, mode, lineId, station }); } catch (e) { board = { error: true, departures: [] }; }
         if (!board || board.error) {
             slot.innerHTML = `<div class="jp-nt-error">🚉 Live trains from ${this.escapeHtml(label)} are unavailable right now — check the departure boards at the station.</div>`;
             return;
         }
-        const all = Array.isArray(board.departures) ? board.departures : [];
-        if (!all.length) {
-            slot.innerHTML = `<div class="jp-nt-loading">No upcoming departures on the board for ${this.escapeHtml(label)}.</div>`;
-            return;
-        }
         const now = Date.now();
         const plannedClock = this._clockMinutes(time);
-        const reachable = all.filter(d => {
-            if (d.cancelled) return false;
-            if (!Number.isFinite(plannedClock) || board.source === 'tfl') return true;
-            let rel = this._clockMinutes(d.expectedTime || d.scheduledTime) - plannedClock;
-            if (rel < -720) rel += 1440;
-            return !Number.isFinite(rel) || rel >= -2;
-        });
-        let relevant = board.source === 'darwin'
-            ? await this._filterCompatibleDarwinDepartures(
-                reachable.slice(0, 8), { fromName: label, toName: dest, direction, plannedClock })
-            : reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
-                this._journeyNamesMatch(d.destination || d.dest, direction) ||
-                (d.platformDir && direction && d.platformDir.toLowerCase().includes(direction.toLowerCase().split(' ')[0])));
-        if (!relevant.length) {
-            relevant = reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
-                this._journeyNamesMatch(d.destination || d.dest, direction));
-        }
-        if (!relevant.length && board.source === 'tfl') {
-            relevant = reachable.slice(0, 3);
+        const matchForBoard = async (b) => {
+            const all = Array.isArray(b?.departures) ? b.departures : [];
+            const reachable = all.filter(d => {
+                if (d.cancelled) return false;
+                if (!Number.isFinite(plannedClock) || b.source === 'tfl') return true;
+                let rel = this._clockMinutes(d.expectedTime || d.scheduledTime) - plannedClock;
+                if (rel < -720) rel += 1440;
+                return !Number.isFinite(rel) || rel >= -2;
+            });
+            let rel = b.source === 'darwin'
+                ? await this._filterCompatibleDarwinDepartures(
+                    reachable.slice(0, 8), { fromName: label, toName: dest, direction, plannedClock })
+                : reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
+                    this._journeyNamesMatch(d.destination || d.dest, direction) ||
+                    (d.platformDir && direction && d.platformDir.toLowerCase().includes(direction.toLowerCase().split(' ')[0])));
+            if (!rel.length) {
+                rel = reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
+                    this._journeyNamesMatch(d.destination || d.dest, direction));
+            }
+            if (!rel.length && b.source === 'tfl') rel = reachable.slice(0, 4);
+            return rel;
+        };
+        let relevant = await matchForBoard(board);
+        // For Overground / Elizabeth / Tube / DLR legs where Darwin didn't match the
+        // intermediate TfL destination, fall back to live TfL arrivals for that line.
+        if (!relevant.length && board.source === 'darwin' && stopId && ['overground', 'elizabeth-line', 'tflrail', 'tube', 'dlr', 'tram'].includes(mode)) {
+            const tflBoard = await this._fetchLiveBoardForSlot({ lat, lon, stopId, mode: 'tube', lineId, station });
+            if (tflBoard && !tflBoard.error && tflBoard.departures.length) {
+                board = tflBoard;
+                relevant = await matchForBoard(tflBoard);
+            }
         }
         if (!relevant.length) {
             const which = Number.isFinite(plannedClock) && time ? `your ${this.escapeHtml(time)} train` : 'your train';
             slot.innerHTML = `<div class="jp-nt-loading">🚉 Live times for ${which} from ${this.escapeHtml(label)} will appear nearer departure.</div>`;
             return;
         }
-        const rows = relevant.slice(0, 4).map(d => {
+        const shown = relevant.slice(0, 3);
+        const minsList = relevant.map(d => Number.isFinite(d.mins) ? d.mins : this._minutesUntilClock(d.expectedTime || d.scheduledTime, now)).filter(Number.isFinite);
+        const freq = this._frequencyLabel(minsList);
+        const freqPill = freq && freq.everyMin > 0 && freq.everyMin <= 45
+            ? `<span class="jp-nt-freq">Every ~${freq.everyMin} min</span>` : '';
+        // If the card's boarding platform badge is still a "Usually" hint, upgrade it from the first live departure.
+        const firstPlat = shown.find(d => d.platform && d.platform !== '-')?.platform;
+        if (firstPlat) {
+            const card = slot.closest('.route-card');
+            const platSlot = card?.querySelector('.jp-plat');
+            if (platSlot && (!platSlot.querySelector('.rc-plat-badge'))) {
+                const p = this.escapeHtml(String(firstPlat));
+                platSlot.innerHTML = ` · <b class="rc-plat-badge">P${p}</b>`;
+                const stripPlat = card?.querySelector('.jp-strip-plat');
+                if (stripPlat) stripPlat.innerHTML = `<b class="rc-plat-badge">P${p}</b>`;
+            }
+        }
+        const rows = shown.map(d => {
             const mins = Number.isFinite(d.mins) ? d.mins : this._minutesUntilClock(d.expectedTime || d.scheduledTime, now);
             const dueEpoch = Number.isFinite(d.due) ? d.due : (Number.isFinite(mins) ? now + mins * 60000 : null);
             const cancelled = !!d.cancelled;
@@ -5045,17 +5230,22 @@ class PengeDash {
             const statusHtml = cancelled ? '<span class="jp-nt-status cancelled">Cancelled</span>'
                 : scheduledOnly ? `<span class="jp-nt-status">${d.delayed ? 'Delayed · no estimate' : 'Scheduled'}</span>`
                 : delayed ? `<span class="jp-nt-status delayed">${lateBy > 0 ? '+' + lateBy + ' min' : 'Delayed'}</span>` : '';
-            const platform = (d.platform && d.platform !== '-') ? ` · Plat ${this.escapeHtml(String(d.platform))}` : '';
+            const clockStr = d.expectedTime || d.scheduledTime || (dueEpoch ? new Date(dueEpoch).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
+            const clockHtml = clockStr ? `<span class="jp-nt-clock">${this.escapeHtml(clockStr)}</span>` : '';
+            const platform = (d.platform && d.platform !== '-') ? ` · <b class="rc-plat-badge">P${this.escapeHtml(String(d.platform))}</b>` : '';
             const timeHtml = (!cancelled && !scheduledOnly && dueEpoch != null)
-                ? `<b class="jp-nt-mins" data-due="${dueEpoch}" data-zero="Departs now" data-prefix="Departs in ">${mins <= 0 ? 'Departs now' : 'Departs in ' + mins + ' min'}</b>`
+                ? `<b class="jp-nt-mins" data-due="${dueEpoch}" data-zero="Now" data-prefix="in ">${mins <= 0 ? 'Now' : 'in ' + mins + ' min'}</b>`
                 : `<b class="jp-nt-mins">${this.escapeHtml(d.scheduledTime || '')}</b>`;
             return `<div class="jp-nt-row${cancelled ? ' cancelled' : ''}">
-                <span class="jp-nt-dest">${this.escapeHtml(d.destination || d.dest || 'Train')}${platform}</span>
+                <span class="jp-nt-dest">${clockHtml}${this.escapeHtml(d.destination || d.dest || 'Train')}${platform}</span>
                 ${statusHtml}
                 ${timeHtml}
             </div>`;
         }).join('');
-        slot.innerHTML = `<div class="jp-nt-head">🚉 Next trains from ${this.escapeHtml(label)}${board.provider === 'Trainiac' ? ' · via Trainiac' : ''}</div><div class="jp-nt-list">${rows}</div>`;
+        const headText = mode === 'tube'
+            ? `🚇 Next ${shown.length} ${linePrefix}from ${label}`
+            : `🚉 Next ${shown.length} ${linePrefix}from ${label} · If you miss this`;
+        slot.innerHTML = `<div class="jp-nt-head">${this.escapeHtml(headText)}${freqPill}${board.provider === 'Trainiac' ? ' · via Trainiac' : ''}</div><div class="jp-nt-list">${rows}</div>`;
     }
 
     // Replace a journey's scheduled bus-leg time with the live next arrivals of that
@@ -5115,7 +5305,8 @@ class PengeDash {
         const direction = (leg.routeOptions?.[0]?.direction || leg.routeOptions?.[0]?.directions?.[0] || leg.routeOptions?.[0]?.destination || '');
         const naptanId = dp.naptanId || dp.individualStopId || dp.id || '';
         const lineId = leg.routeOptions?.[0]?.lineIdentifier?.id || '';
-        return { station: this.cleanStationName(dp.commonName || ''), lat: dp.lat, lon: dp.lon, naptanId, mode: leg.mode?.id || '', lineId, time, dest, direction, busStop };
+        const lineName = leg.routeOptions?.[0]?.name || '';
+        return { station: this.cleanStationName(dp.commonName || ''), lat: dp.lat, lon: dp.lon, naptanId, mode: leg.mode?.id || '', lineId, lineName, time, dest, direction, busStop };
     }
 
     _applyMapFrame() {
