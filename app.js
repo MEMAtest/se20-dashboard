@@ -5184,7 +5184,14 @@ class PengeDash {
                 rel = reachable.filter(d => this._journeyNamesMatch(d.destination || d.dest, dest) ||
                     this._journeyNamesMatch(d.destination || d.dest, direction));
             }
-            if (!rel.length && b.source === 'tfl') rel = reachable.slice(0, 4);
+            if (!rel.length && b.source === 'tfl') {
+                const resolvedPlat = slot.closest('.route-card')?.querySelector('.jp-plat .rc-plat-badge')?.textContent?.replace(/^P/i, '').trim()
+                    || this._usualPlatformHint(label, dest, direction);
+                const samePlat = resolvedPlat
+                    ? reachable.filter(d => d.platform && String(d.platform) === String(resolvedPlat))
+                    : [];
+                rel = (samePlat.length ? samePlat : reachable).slice(0, 4);
+            }
             return rel;
         };
         let relevant = await matchForBoard(board);

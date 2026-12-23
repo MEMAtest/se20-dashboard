@@ -1254,7 +1254,7 @@ input { font-family: inherit; }
 .lines-near-chip.bad small { background: var(--red-soft); color: var(--red); }
 .lines-fav-alert { margin-bottom: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(229,62,62,0.28); background: var(--red-soft); color: var(--text); font-size: 12.5px; }
 .lines-fav-alert b { color: #b91c1c; display: block; margin-bottom: 4px; }
-#lines-local-map { height: 220px; border-radius: 13px; border: 1px solid var(--line); margin-top: 10px; overflow: hidden; }
+#lines-local-map { position: relative; z-index: 1; isolation: isolate; height: 220px; border-radius: 13px; border: 1px solid var(--line); margin-top: 10px; overflow: hidden; }
 .network-line-row::before { content: ''; width: 6px; min-height: 34px; align-self: stretch; background: var(--service-colour); border-radius: 6px; flex-shrink: 0; }
 .network-line-row > span:first-of-type { flex: 1; min-width: 0; }
 .network-line-row b { display: block; font-size: 14px; }
