@@ -18,9 +18,16 @@ final class TflClient {
         SourceException(String code) { super(code); this.code = code; }
     }
     Object get(String path) throws Exception {
+        return getUrl("https://api.tfl.gov.uk/" + path);
+    }
+    Object getDarwin(Station station) throws Exception {
+        return getUrl("https://rail-89-167-95-173.sslip.io/api/board?direct=1&lat=" + station.lat + "&lon=" + station.lon);
+    }
+    private Object getUrl(String url) throws Exception {
         if (Thread.currentThread().isInterrupted()) throw new SourceException("CANCELLED");
-        HttpURLConnection c = (HttpURLConnection) new URL("https://api.tfl.gov.uk/" + path).openConnection();
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(3500); c.setReadTimeout(3500); c.setInstanceFollowRedirects(false);
+        c.setUseCaches(false);
         c.setRequestProperty("Accept", "application/json"); c.setRequestProperty("User-Agent", "Journey-Android/0.3");
         try {
             int status = c.getResponseCode();
@@ -65,6 +72,13 @@ final class TflClient {
     }
     JSONObject snapshot(Station station) throws Exception {
         JSONObject detail = resolveBoard((JSONObject) get("StopPoint/" + station.id),station);
+        boolean rail = station.id.startsWith("910G") && detail.optString("stopType").equals("NaptanRailStation");
+        if (rail) {
+            try { return DarwinWidgetData.snapshot((JSONObject) getDarwin(station), station, System.currentTimeMillis()); }
+            catch (Exception e) {
+                if (Thread.currentThread().isInterrupted()) throw new SourceException("CANCELLED");
+            }
+        }
         Set<String> ids = new LinkedHashSet<>(), lines = new LinkedHashSet<>();
         collect(detail, ids, lines, 0);
         if (ids.isEmpty()) throw new SourceException("NO_PREDICTION_BOARD");
@@ -75,7 +89,7 @@ final class TflClient {
                 for (int i = 0; i < board.length() && arrivals.length() < 500; i++) arrivals.put(board.get(i));
             } catch (Exception e) { failedBoards++; }
         }
-        if (fetchedBoards == 0) throw new SourceException("DEPARTURES_UNAVAILABLE");
+        if (fetchedBoards == 0) throw new SourceException(rail ? "DARWIN_BOARD_UNAVAILABLE" : "DEPARTURES_UNAVAILABLE");
         String alert = "TfL predictions; not all National Rail services";
         boolean statusVerified = false;
         if (!lines.isEmpty()) {
@@ -98,7 +112,9 @@ final class TflClient {
         }
         if (!statusVerified && alert.startsWith("TfL")) alert = "Service alerts unverified; TfL predictions only";
         if (failedBoards > 0) alert = "Partial departures: " + failedBoards + " board(s) unavailable. " + alert;
-        return new JSONObject().put("checkedAt", System.currentTimeMillis()).put("arrivals", arrivals).put("ids", new JSONArray(ids)).put("alert", alert).put("partial",failedBoards>0).put("alertsVerified",statusVerified);
+        if (rail) alert = "National Rail unavailable. " + alert;
+        return new JSONObject().put("checkedAt", System.currentTimeMillis()).put("arrivals", arrivals).put("ids", new JSONArray(ids))
+                .put("source", rail ? "TfL only" : "TfL").put("alert", alert).put("partial",rail || failedBoards>0).put("alertsVerified",statusVerified);
     }
     JSONObject journey(Station origin, Station destination) throws Exception {
         if (origin == null || destination == null) throw new SourceException("CHOOSE_STATIONS");

@@ -46,6 +46,23 @@ test('a failed primary uses recent National Rail forecasts, platforms and callin
     assert.equal(board.deps.length, 4);
 });
 
+test('direct-only tracking refuses the community board and never calls a fallback', async () => {
+    let calls = 0;
+    const opts = withBackup(async url => {
+        calls++;
+        assert.match(url, /\/api\/board\?crs=ANZ&direct=1$/);
+        return response({ station: { crs: 'ANZ' }, source: 'huxley', timestamp: new Date(now).toISOString(), departures: [] });
+    });
+    await assert.rejects(Transit.loadRailBoard(station, { ...opts, requireDirect: true }), /Direct Darwin unavailable/);
+    assert.equal(calls, 1);
+    const verified = await Transit.loadRailBoard(station, {
+        ...opts, requireDirect: true, fetcher: async () => response({
+            station: { crs: 'ANZ' }, source: 'darwin', lastUpdate: new Date(now).toISOString(), departures: [{ rid: 'fixture' }]
+        })
+    });
+    assert.equal(verified.source, 'darwin');
+});
+
 test('stale, impaired, wrong station and malformed backup boards lead to explicitly partial TfL', async () => {
     for (const payload of [
         backup([], { generated_at: '2026-11-11T07:00:00Z' }),

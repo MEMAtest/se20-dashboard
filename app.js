@@ -2075,7 +2075,7 @@ class PengeDash {
                 const loadingHtml = this._renderCoachLoading(d.loading);
                 const assocHtml = (d.association && d.association.label)
                     ? `<span class="assoc-chip ${this.escapeAttr(d.association.kind || '')}">${this.escapeHtml(d.association.label)}</span>` : '';
-                const canPin = !isBus && d.scheduledTime && darwinServed && !d.forecastStatus
+                const canPin = !isBus && d.scheduledTime && darwinServed && typeof d.rid === 'string' && d.rid && !d.rid.startsWith('hx:')
                     && Number.isFinite(+this._currentModalStop.lat);
                 const pinBtn = canPin
                     ? `<button class="dep-pin" data-time="${this.escapeAttr(d.scheduledTime)}" data-dest="${this.escapeAttr(d.dest)}" data-rid="${this.escapeAttr(d.rid || '')}" aria-label="Track this train">📌</button>` : '';
@@ -3000,17 +3000,20 @@ class PengeDash {
             else localStorage.removeItem('pengedash-pinned-train');
         } catch (e) { /* ignore */ }
     }
-    pinTrain(train) {
+    async pinTrain(train) {
         // train: {lat, lon, name, stopId, dest, scheduledTime}
         if (!train || !Number.isFinite(+train.lat) || !Number.isFinite(+train.lon)) return;
+        const prior = this.pinnedTrain;
+        if (prior?.alertOn && !(await this.unsubscribeTrainAlerts())) return;
+        if (this.pinnedTrain !== prior) return;
         this.pinnedTrain = { ...train, live: null, pinnedAt: Date.now() };
         this.savePinnedTrain();
         this.renderPinnedStrip();
         this.updatePinnedTrain();
     }
-    unpinTrain() {
+    async unpinTrain() {
         // Stop server-side push tracking for this train before dropping it.
-        if (this.pinnedTrain && this.pinnedTrain.alertOn) this.unsubscribeTrainAlerts();
+        if (this.pinnedTrain?.alertOn && !(await this.unsubscribeTrainAlerts())) return;
         this.pinnedTrain = null;
         this.savePinnedTrain();
         this.renderPinnedStrip();
@@ -3019,29 +3022,31 @@ class PengeDash {
         const p = this.pinnedTrain;
         if (!p || !Number.isFinite(+p.lat) || !Number.isFinite(+p.lon)) return;
         try {
-            const data = await fetch(`${CONFIG.DARWIN_API_URL}/api/board?lat=${p.lat}&lon=${p.lon}`)
-                .then(r => r.ok ? r.json() : null);
-            if (data && data.station && data.station.crs) p.crs = data.station.crs;  // needed for push alerts
-            // Re-arm alerts once per session: the server keeps subs in memory, so a restart
-            // drops them while the client still shows the bell "on" — re-POST to re-register.
-            if (p.alertOn && !p._reArmed && p.crs && p.rid) { p._reArmed = true; this.subscribeTrainAlerts(); }
-            const deps = (data && Array.isArray(data.departures)) ? data.departures : [];
-            // Match by stable service id (rid) first; fall back to scheduled time +
-            // destination for older pins saved before rid was stored.
-            let match = (p.rid && deps.find(d => d.rid === p.rid))
-                || deps.find(d => d.scheduledTime === p.scheduledTime && (!p.dest || d.destination === p.dest))
-                || deps.find(d => d.scheduledTime === p.scheduledTime);
+            const data = await TransitData.loadRailBoard({ crs: p.crs, lat: p.lat, lon: p.lon }, {
+                railBase: CONFIG.DARWIN_API_URL, requireDirect: true
+            });
+            if (this.pinnedTrain !== p) return;
+            const match = p.rid && data.departures.find(d => d.rid === p.rid);
+            p.crs = data.station.crs;
             if (match) {
                 p.live = {
                     mins: match.mins, platform: match.platform, cancelled: match.cancelled,
-                    delayed: match.delayed, reason: match.reason, dest: match.destination || p.dest, stale: false
+                    delayed: match.delayed, reason: match.reason, dest: match.destination || p.dest, stale: false,
+                    forecastStatus: match.forecastStatus
                 };
             } else if (p.live) {
                 p.live.stale = true; // train left the board — keep last known, mark stale
             }
+            if (!match) p._directUnavailable = true;
+            else p._directUnavailable = false;
             p.lastChecked = Date.now();
             this.renderPinnedStrip();
-        } catch (e) { /* keep last known */ }
+        } catch (_) {
+            if (this.pinnedTrain !== p) return;
+            if (p.live) p.live.stale = true;
+            p._directUnavailable = true;
+            this.renderPinnedStrip();
+        }
     }
     // ---- Push alerts for the pinned train (platform change / cancellation) ----
     _vapidToBytes(base64) {
@@ -3066,22 +3071,23 @@ class PengeDash {
         }
         if (!p.rid || !p.crs) { this._toast('Waiting for live train info — try again in a moment.'); return; }
         try {
+            if (p._directUnavailable) { this._toast('Live Darwin train alerts are unavailable.'); return; }
+            const meta = await fetch(`${CONFIG.DARWIN_API_URL}/api/push/vapid`, { cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(r => r.json());
+            if (!meta || !meta.enabled || !meta.publicKey) { this._toast('Alerts aren’t available yet.'); return; }
+            if (this.pinnedTrain !== p) return;
             const perm = await Notification.requestPermission();
             if (perm !== 'granted') { this._toast('Turn on notifications to get platform alerts.'); return; }
-            const meta = await fetch(`${CONFIG.DARWIN_API_URL}/api/push/vapid`).then(r => r.json());
-            if (!meta || !meta.enabled || !meta.publicKey) { this._toast('Alerts aren’t available yet.'); return; }
             const reg = await navigator.serviceWorker.ready;
             const sub = await reg.pushManager.getSubscription()
                 || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: this._vapidToBytes(meta.publicKey) });
             const res = await fetch(`${CONFIG.DARWIN_API_URL}/api/push/subscribe`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    subscription: sub, rid: p.rid, crs: p.crs, dest: p.dest,
-                    scheduledTime: p.scheduledTime, platform: (p.live && p.live.platform) || '-'
-                })
+                body: JSON.stringify({ subscription: sub, rid: p.rid, crs: p.crs }),
+                signal: AbortSignal.timeout(6000)
             });
             if (!res.ok) { this._toast('Couldn’t enable alerts.'); return; }
-            p.alertOn = true; p.pushEndpoint = sub.endpoint;
+            if (this.pinnedTrain !== p) return;
+            p.alertOn = true;
             this.savePinnedTrain(); this.renderPinnedStrip();
             this._toast('🔔 You’ll be alerted about the platform for this train.');
         } catch (e) { this._toast('Couldn’t enable alerts.'); }
@@ -3094,12 +3100,18 @@ class PengeDash {
             const sub = await reg.pushManager.getSubscription();
             // Only tell the server to stop tracking; keep the browser subscription so
             // re-enabling (or pinning another train) reuses it.
-            if (sub) await fetch(`${CONFIG.DARWIN_API_URL}/api/push/unsubscribe`, {
+            const res = sub && await fetch(`${CONFIG.DARWIN_API_URL}/api/push/unsubscribe`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ endpoint: sub.endpoint })
+                body: JSON.stringify({ endpoint: sub.endpoint }),
+                signal: AbortSignal.timeout(6000)
             });
-        } catch (e) { /* ignore */ }
-        if (p) { p.alertOn = false; this.savePinnedTrain(); this.renderPinnedStrip(); }
+            if (res && !res.ok) throw new Error('Alert unsubscribe not confirmed');
+        } catch (_) {
+            this._toast('Couldn’t turn off the train alert. Try again.');
+            return false;
+        }
+        if (this.pinnedTrain === p && p) { p.alertOn = false; this.savePinnedTrain(); this.renderPinnedStrip(); }
+        return true;
     }
 
     renderPinnedStrip() {
@@ -3110,17 +3122,19 @@ class PengeDash {
         const live = p.live || {};
         const dest = live.dest || p.dest || 'Train';
         let status, cls = '';
-        if (live.cancelled) { status = 'Cancelled'; cls = 'cancelled'; }
-        else if (live.stale) { status = 'Departed'; cls = 'gone'; }   // dropped off the board
+        if (p._directUnavailable || live.stale) { status = 'Live status unavailable'; cls = 'gone'; }
+        else if (live.cancelled) { status = 'Cancelled'; cls = 'cancelled'; }
+        else if (live.forecastStatus === 'no_information') { status = 'Scheduled'; }
+        else if (live.forecastStatus === 'delayed_no_estimate') { status = 'Delayed · no estimate'; cls = 'warn'; }
         else if (live.mins != null && live.mins <= -2) { status = 'Departed'; cls = 'gone'; }
         else if (live.mins != null) {
             status = (live.mins <= 0 ? 'Due' : `${live.mins} min`) + (live.delayed ? ' · delayed' : '');
             cls = live.delayed ? 'warn' : 'ok';
         } else { status = 'Checking…'; }
-        const plat = (live.platform && live.platform !== '-')
+        const plat = (!live.stale && live.platform && live.platform !== '-')
             ? `<span class="ps-plat">Plat ${this.escapeHtml(String(live.platform))}</span>` : '';
         const pushOk = ('serviceWorker' in navigator) && ('PushManager' in window);
-        const bell = pushOk
+        const bell = pushOk && (!p._directUnavailable || p.alertOn)
             ? `<button class="ps-bell ${p.alertOn ? 'on' : ''}" id="ps-bell" aria-label="${p.alertOn ? 'Alerts on' : 'Alert me about the platform'}">${p.alertOn ? '🔔' : '🔕'}</button>` : '';
         el.style.display = 'flex';
         el.className = `pinned-strip ${cls}`;
