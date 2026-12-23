@@ -45,3 +45,11 @@ This is community-proxied National Rail Darwin data, not a newly connected direc
 Protected server evidence and rollback copies are at `/opt/darwin-api/recovery-20261111` (root-only). Compact local evidence/scripts/screenshots are at `/Users/omosanya_main/storage-audit/journey-20261111`. The rollback is to restore `Caddyfile.before` into the existing bind-mounted Caddyfile inode and reload Caddy; the original container stays available. Retire the original only after acceptance and its six-hour volatile subscription TTL grace, without deleting images, databases or originals. This recovery added one small running container using existing shared image layers, capped at 512 MiB; observed resident usage was approximately 34 MiB. No new checkout, dependency installation or large local copy was made; retained evidence is below 1 MiB.
 
 Community API documentation: https://national-rail-api.davwheat.dev/. National Rail background: https://www.nationalrail.co.uk/developers/.
+
+## December Rail Outage
+
+On 23 December the Journey rail host returned 503 for station boards. Its HTTP health check still passed, but Kafka had no messages and the configured community proxy returned 500. No direct Darwin credentials were configured on the live rail container.
+
+Journey's web app now tries the existing rail API first, then the documented [Trainiac personal-use API](https://github.com/trainiac-hq/docs), and still labels a TfL-only result as partial. The browser sends a public station identifier or name to Trainiac, not a home address, journey coordinates or user credentials. Station, board age and feed health are checked before using a response. Same-station requests share a 30-second in-memory response and rate-limit backoff. A schedule without a prediction is shown as scheduled, not as a live countdown.
+
+This fallback is for Journey's non-commercial interface. It does not provide a public forwarding API, fix the original backend, or restore alerts or native widgets that depend on that backend. The long-term fix is a direct Darwin subscription via the [Rail Data Marketplace](https://raildata.org.uk/); keep its credentials on the server.

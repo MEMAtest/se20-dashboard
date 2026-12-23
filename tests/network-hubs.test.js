@@ -199,7 +199,7 @@ test('National Rail station hubs bind the fresh board to the requested CRS', asy
         const station = { ...ref, id: '910GNORWDJ', name: 'Norwood Junction', modes: ['national-rail'] };
         const data = { ...raw(), id: station.id, commonName: station.name, modes: station.modes, children: [] };
         const { app, context, element } = harness(async url => new Response(JSON.stringify(url.includes('/api/board') ? {
-            station: { crs }, source: 'huxley', departures: [{ destination: 'London Bridge', platform: '3', mins: 7 }]
+            station: { crs }, source: 'huxley', timestamp: new Date().toISOString(), departures: [{ destination: 'London Bridge', platform: '3', mins: 7 }]
         } : url.endsWith('/Arrivals') || url.endsWith('/Disruption') ? [] : data), { status: 200, headers: { 'content-type': 'application/json' } }));
         context.CONFIG.LIVE_NOW_STATIONS = [{ ...station, crs: 'NWD' }];
         await app.openStationHub(station);

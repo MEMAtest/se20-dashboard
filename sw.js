@@ -140,7 +140,7 @@ self.addEventListener('fetch', event => {
     }
 
     // Never replay a cached prediction or board as current travel information.
-    if ((url.hostname === 'api.tfl.gov.uk' || url.hostname === 'rail-89-167-95-173.sslip.io')
+    if ((url.hostname === 'api.tfl.gov.uk' || url.hostname === 'rail-89-167-95-173.sslip.io' || url.hostname === 'api.traini.ac')
         && TransitData.isLiveUrl(url)) {
         event.respondWith(fetch(event.request, { cache: 'no-store' }).catch(() => new Response(
             JSON.stringify({ error: 'live_data_unavailable' }),

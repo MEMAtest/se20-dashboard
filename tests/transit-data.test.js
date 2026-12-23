@@ -9,6 +9,84 @@ const station = { crs: 'ANZ', id: '910GANERLEY' };
 const response = (data, ok = true, cached = false) => ({ ok, headers: { get: () => cached ? 'true' : null }, json: async () => data });
 const prediction = (overrides = {}) => ({ naptanId: station.id, destinationName: 'Highbury & Islington', modeName: 'overground', expectedArrival: '2026-11-11T08:05:00Z', timestamp: '2026-11-11T08:00:00Z', lineName: 'Windrush', ...overrides });
 const options = fetcher => ({ fetcher, now, railBase: 'https://rail.example' });
+const withBackup = fetcher => ({ ...options(fetcher), backupBase: 'https://api.traini.ac' });
+const train = (estimate, overrides = {}) => ({
+    advertised: true, station: { type: 'station', crs: 'ANZ', name: 'Anerley' },
+    destination: { type: 'station', crs: 'HHY', name: 'Highbury & Islington' },
+    departs: { scheduled: '2026-11-11T08:06:00Z', estimate }, platform: { type: 'known', number: '2', source: 'forecast' },
+    train: { operator: { name: 'London Overground' } },
+    calling_points: [{ station: { type: 'station', crs: 'PNW', name: 'Penge West' }, time: { scheduled: '2026-11-11T08:09:00Z' } }],
+    ...overrides
+});
+const forecast = { type: 'forecast', at: '2026-11-11T08:08:00Z', source: 'darwin' };
+const backup = (rows = [train(forecast)], overrides = {}) => ({
+    type: 'ok', data: rows, generated_at: '2026-11-11T08:00:00Z', live_data: { type: 'arriving' },
+    request: { station: { resolution: { type: 'station', crs: 'ANZ', name: 'Anerley' } } }, ...overrides
+});
+
+test('a failed primary uses recent National Rail forecasts, platforms and calling points from the backup', async () => {
+    const urls = [];
+    const fetcher = async (url, opts) => {
+        urls.push(url);
+        if (url.startsWith('https://rail.example')) return response({}, false);
+        assert.equal(opts.credentials, 'omit');
+        return response(backup([train(forecast), train({ type: 'cancelled' }), train({ type: 'actual', at: '2026-11-11T08:01:00Z' }),
+            train({ type: 'no_information' }), train({ type: 'delayed_no_estimate' })]));
+    };
+    const board = await Transit.loadBoard({ ...station, lat: 51, lon: -0.1 }, withBackup(fetcher));
+    assert.deepEqual(urls, ['https://rail.example/api/board?crs=ANZ', 'https://api.traini.ac/v1/departures/ANZ?limit=15']);
+    assert.equal(board.provider, 'Trainiac');
+    assert.equal(board.partial, false);
+    const live = board.deps.find(d => d.forecastStatus === 'forecast');
+    assert.deepEqual([live.exp, live.sched, live.expectedArrival, live.plat, live.rid], ['08:08', '08:06', '2026-11-11T08:08:00.000Z', '2', null]);
+    assert.deepEqual(live.callingPoints.map(p => p.crs), ['ANZ', 'PNW']);
+    assert.equal(board.deps.filter(d => d.cancelled).length, 1);
+    assert.equal(board.deps.find(d => d.forecastStatus === 'no_information').exp, '');
+    assert.equal(board.deps.find(d => d.forecastStatus === 'delayed_no_estimate').delayed, true);
+    assert.equal(board.deps.length, 4);
+});
+
+test('stale, impaired, wrong station and malformed backup boards lead to explicitly partial TfL', async () => {
+    for (const payload of [
+        backup([], { generated_at: '2026-11-11T07:00:00Z' }),
+        backup([], { live_data: { type: 'impaired', feeds: [{ id: 'darwin' }] } }),
+        backup([], { live_data: { type: 'unknown' } }),
+        backup([], { request: { station: { resolution: { type: 'station', crs: 'PNW', name: 'Penge West' } } } }),
+        backup([train(forecast, { station: { crs: 'PNW' } })])
+    ]) {
+        const board = await Transit.loadBoard(station, withBackup(async url => url.includes('rail.example')
+            ? response({ source: 'huxley', timestamp: '2026-11-11T07:00:00Z', departures: [] })
+            : url.includes('api.traini.ac') ? response(payload) : response([prediction()])));
+        assert.equal(board.source, 'TfL');
+        assert.equal(board.partial, true);
+    }
+});
+
+test('a named station is exact-bound and a valid empty backup board is not an outage', async () => {
+    const opts = withBackup(async url => {
+        assert.match(url, /\/Anerley\?limit=15$/);
+        return response(backup([]));
+    });
+    const board = await Transit.loadRailBoard({ name: 'Anerley Rail Station' }, opts);
+    assert.equal(board.station.crs, 'ANZ');
+    assert.deepEqual(board.departures, []);
+    await assert.rejects(Transit.loadRailBoard({ name: 'Wrong Station' }, withBackup(async () => response(backup([])))));
+});
+
+test('backup coalesces station requests and honours Retry-After without stale replay', async () => {
+    let calls = 0;
+    const opts = withBackup(async url => {
+        if (url.includes('rail.example')) return response({}, false);
+        if (++calls === 1) return response(backup());
+        return { ok: false, status: 429, headers: { get: name => name === 'Retry-After' ? '60' : null } };
+    });
+    const get = (offset = 0) => Transit.loadRailBoard(station, { ...opts, now: now + offset });
+    await Promise.all([get(), get(), get(20000)]);
+    assert.equal(calls, 1);
+    await assert.rejects(get(31000));
+    await assert.rejects(get(80000));
+    assert.equal(calls, 2);
+});
 
 test('working National Rail is preferred and requests bypass HTTP cache', async () => {
     let count = 0;
@@ -85,8 +163,10 @@ test('service worker returns 503 offline instead of a previously cached arrival'
         caches: { match: async () => { cachedReads++; return response([prediction()]); } },
         self: { addEventListener: (name, fn) => { handlers[name] = fn; } } };
     vm.runInNewContext(fs.readFileSync(require.resolve('../sw.js'), 'utf8'), context);
-    handlers.fetch({ request: { method: 'GET', url: 'https://api.tfl.gov.uk/StopPoint/910GANERLEY/Arrivals' }, respondWith: p => { returned = p; } });
-    assert.equal((await returned).status, 503); assert.equal(cachedReads, 0);
+    for (const url of ['https://api.tfl.gov.uk/StopPoint/910GANERLEY/Arrivals', 'https://api.traini.ac/v1/departures/ANZ?limit=15']) {
+        handlers.fetch({ request: { method: 'GET', url }, respondWith: p => { returned = p; } });
+        assert.equal((await returned).status, 503); assert.equal(cachedReads, 0);
+    }
 });
 
 test('Tube map is a separate labelled panel with an official external fallback', () => {

@@ -729,7 +729,7 @@ class PengeDash {
         const stations = CONFIG.LIVE_NOW_STATIONS || [];
         await Promise.all(stations.map(async st => {
             this._liveNow[st.crs] = await TransitData.loadBoard(st, {
-                railBase: CONFIG.DARWIN_API_URL, auth: this._tflAuth()
+                railBase: CONFIG.DARWIN_API_URL, backupBase: CONFIG.RAIL_BACKUP_URL, auth: this._tflAuth()
             });
         }));
         try { localStorage.setItem('pengedash-live-now', JSON.stringify(this._liveNow)); } catch (e) { /* ignore */ }
@@ -778,7 +778,8 @@ class PengeDash {
                 // be reached on foot — the first train you can actually make, so a
                 // "due / due" board at a 16-min walk still answers "what can I catch?".
                 const upcoming = all.slice(0, 2);
-                const catchable = d => !d.cancelled && d.mins != null && d.mins >= walk;
+                const catchable = d => !d.cancelled && !['no_information', 'delayed_no_estimate'].includes(d.forecastStatus)
+                    && d.mins != null && d.mins >= walk;
                 if (!upcoming.some(catchable)) {
                     const next = all.slice(2).find(catchable);
                     if (next) upcoming.push(next);
@@ -786,7 +787,7 @@ class PengeDash {
                 if (!upcoming.length) {
                     body = board.error
                         ? '<div class="ln-dep ln-muted">Live trains unavailable — retrying</div>'
-                        : '<div class="ln-dep ln-muted">No trains due — none running right now</div>';
+                        : '<div class="ln-dep ln-muted">No upcoming departures on this board</div>';
                 } else {
                     body = upcoming.map(d => {
                         let late = 0;
@@ -794,12 +795,14 @@ class PengeDash {
                             late = this._clockMinutes(d.exp) - this._clockMinutes(d.sched);
                             if (late < -720) late += 1440;
                         }
+                        const scheduledOnly = d.forecastStatus === 'no_information' || d.forecastStatus === 'delayed_no_estimate';
                         const status = d.cancelled ? '<span class="ln-status cancelled">Cancelled</span>'
+                            : scheduledOnly ? `<span class="ln-status">${d.delayed ? 'Delayed · no estimate' : 'Scheduled'}</span>`
                             : late > 0 ? `<span class="ln-status late">+${late}</span>` : '';
                         const platform = String(d.plat || '').replace(/^Platform\s+/i, '').replace(/\s+Platform$/i, '');
                         const plat = platform && platform !== '-' ? `<span class="ln-plat">${/^\d+[a-z]?$/i.test(platform) ? 'P' : ''}${this.escapeHtml(platform)}</span>` : '';
-                        const due = d.mins != null ? now + d.mins * 60000 : null;
-                        const time = d.cancelled ? `<b class="ln-mins muted">${this.escapeHtml(d.sched || '')}</b>`
+                        const due = d.expectedArrival ? Date.parse(d.expectedArrival) : d.mins != null ? now + d.mins * 60000 : null;
+                        const time = d.cancelled || scheduledOnly ? `<b class="ln-mins muted">${this.escapeHtml(d.sched || '')}</b>`
                             : `<b class="ln-mins${d.mins != null && d.mins <= walk ? ' tight' : ''}" ${due ? `data-due="${due}" data-zero="due"` : ''}>${d.mins == null ? this.escapeHtml(d.sched || '') : d.mins <= 0 ? 'due' : d.mins + ' min'}</b>`;
                         return `<div class="ln-dep${d.cancelled ? ' cancelled' : ''}"><span class="ln-dest">${this.escapeHtml(d.dest)}</span>${plat}${status}${time}</div>`;
                     }).join('');
@@ -808,6 +811,7 @@ class PengeDash {
             return `<button class="ln-station" data-ln-station="${this.escapeAttr(st.id)}" data-ln-name="${this.escapeAttr(st.name)}">
                 <div class="ln-station-head"><b>🚆 ${this.escapeHtml(st.name)}</b><small>${walk} min walk ›</small></div>
                 ${board?.partial && !board.error ? '<div class="ln-source">TfL services only · National Rail unavailable</div>' : ''}
+                ${TransitData.freshBoard(board, now) && board.provider === 'Trainiac' ? '<div class="ln-source">National Rail via Trainiac</div>' : ''}
                 ${body}
             </button>`;
         }).join('');
@@ -827,7 +831,7 @@ class PengeDash {
     // Full board for a Live-now station, straight from Darwin by CRS (TfL's own
     // arrivals miss Southern/Thameslink at Norwood Junction and Birkbeck).
     async openLiveNowStation(st) {
-        const board = await TransitData.loadBoard(st, { railBase: CONFIG.DARWIN_API_URL, auth: this._tflAuth() });
+        const board = await TransitData.loadBoard(st, { railBase: CONFIG.DARWIN_API_URL, backupBase: CONFIG.RAIL_BACKUP_URL, auth: this._tflAuth() });
         this._liveNow[st.crs] = board;
         let deps = [];
         try {
@@ -839,7 +843,7 @@ class PengeDash {
                     dest: d.dest ? this.cleanStationName(d.dest) : null,
                     platform: (d.plat && d.plat !== '-') ? String(d.plat) : '-',
                     line: d.line || '', mins: d.mins, scheduledTime: d.sched || d.exp || '',
-                    cancelled: d.cancelled || false, delayed: false,
+                    cancelled: d.cancelled || false, delayed: d.delayed || false, forecastStatus: d.forecastStatus, callingPoints: d.callingPoints,
                     reason: d.reason || null, rid: d.rid || null,
                     exitAdvice: d.exitAdvice || null, loading: d.loading || null, association: d.association || null
                 }))
@@ -850,8 +854,10 @@ class PengeDash {
         this._currentModalStop = { id: st.id, name: st.name, isBus: false, modes: ['national-rail'], lat: st.lat, lon: st.lon };
         this.openStopModal(st.id, st.name, false);
         const subtitle = document.querySelector('#next-trains-modal .modal-subtitle');
-        if (subtitle) subtitle.textContent = board.partial ? 'TfL services only · National Rail unavailable' : 'Live National Rail departures';
+        if (subtitle) subtitle.textContent = board.error ? 'Live departures unavailable' : board.partial ? 'TfL services only · National Rail unavailable'
+            : board.provider === 'Trainiac' ? 'National Rail via Trainiac' : 'Live National Rail departures';
         if (board.error) document.getElementById('modal-departures').innerHTML = '<div class="no-data">Live departure sources are unavailable. This does not mean no trains are running. Check the station board or National Rail.</div>';
+        else if (!deps.length) document.getElementById('modal-departures').innerHTML = '<div class="no-data">No upcoming departures on this board</div>';
     }
 
     setupNetworkMaps() {
@@ -1121,14 +1127,8 @@ class PengeDash {
             const knownRail = [...(CONFIG.LIVE_NOW_STATIONS || []), ...(this.nearbyStations || [])].find(s => /^[A-Z]{3}$/.test(s.crs || '') && (s.id === ref.id || profile.arrivalsIds.includes(s.id)));
             const rail = knownRail && profile.modes.includes('national-rail') ? TransitData.loadBoard(knownRail, {
                 railBase: CONFIG.DARWIN_API_URL,
-                fetcher: async (url, options) => {
-                    const response = await fetch(url, options);
-                    if (url.startsWith(CONFIG.DARWIN_API_URL + '/api/board')) {
-                        const data = await response.clone().json();
-                        if (data.station?.crs !== knownRail.crs) throw new Error('Wrong station board');
-                    }
-                    return response;
-                }
+                backupBase: CONFIG.RAIL_BACKUP_URL,
+                fetcher: fetch
             }).catch(() => null) : Promise.resolve(null);
             const [responses, disruptions, railBoard] = await Promise.all([
                 Promise.all(profile.arrivalsIds.map(id => this._networkJson(`StopPoint/${encodeURIComponent(id)}/Arrivals`, true).catch(() => null))),
@@ -1143,7 +1143,9 @@ class PengeDash {
             const favourite = this.isFavStation(ref.id);
             const badges = profile.modes.map(m => `<span class="network-mode-badge" data-service-mode="${m}">${this.escapeHtml(JourneyNetworkMap.modes[m])}</span>`).join('');
             const arrivalRows = predictions.map(a => `<article class="hub-departure"><div><b>${this.escapeHtml(a.lineName || a.lineId || JourneyNetworkMap.modes[a.modeName])}</b><span>${this.escapeHtml(a.destinationName)}</span>${a.platformName && !/unknown/i.test(a.platformName) ? `<small>${this.escapeHtml(a.platformName)}</small>` : ''}</div><div><b>${Math.max(0, Math.ceil((Date.parse(a.expectedArrival) - Date.now()) / 60000))} min</b><small>${this._departureClock(a.expectedArrival)}</small></div></article>`).join('');
-            const nationalRows = railRows.slice(0, 8).map(a => `<article class="hub-departure"><div><b>National Rail${a.line ? ` · ${this.escapeHtml(a.line)}` : ''}</b><span>${this.escapeHtml(a.dest)}</span>${a.plat ? `<small>Platform ${this.escapeHtml(a.plat)}</small>` : ''}</div><div><b>${a.cancelled ? 'Cancelled' : Number.isFinite(a.mins) ? `${Math.max(0, a.mins)} min` : this.escapeHtml(a.exp || a.sched || 'Check station board')}</b></div></article>`).join('');
+            const nationalRows = railRows.slice(0, 8).map(a => `<article class="hub-departure"><div><b>National Rail${a.line ? ` · ${this.escapeHtml(a.line)}` : ''}</b><span>${this.escapeHtml(a.dest)}</span>${a.plat ? `<small>Platform ${this.escapeHtml(a.plat)}</small>` : ''}</div><div><b>${a.cancelled ? 'Cancelled'
+                : a.forecastStatus === 'delayed_no_estimate' ? 'Delayed · no estimate' : a.forecastStatus === 'no_information' ? `Scheduled ${this.escapeHtml(a.sched)}`
+                    : Number.isFinite(a.mins) ? `${Math.max(0, a.mins)} min` : this.escapeHtml(a.exp || a.sched || 'Check station board')}</b>${railBoard.provider === 'Trainiac' ? '<small>via Trainiac</small>' : ''}</div></article>`).join('');
             target.innerHTML = `<div class="network-detail-head"><div><p>Station hub${profile.zone ? ` · Zone ${this.escapeHtml(profile.zone)}` : ''}</p><h2>${profile.modes.includes('tube') ? this._routeRoundel('tube') : ''}<span>${this.escapeHtml(profile.name)}</span></h2></div><button id="hub-star" class="network-star" aria-pressed="${favourite}" aria-label="${favourite ? 'Unsave' : 'Save'} station">${favourite ? '★' : '☆'}</button></div>
                 <div class="network-mode-badges">${badges}</div>
                 <div class="hub-tabs" role="group" aria-label="Station sections">${['Departures', 'Station', 'Accessibility', 'Connections'].map((label, i) => `<button data-hub-tab="${i}" aria-pressed="${!i}" aria-controls="hub-panel-${i}">${label}</button>`).join('')}</div>
@@ -1620,7 +1622,7 @@ class PengeDash {
     }
 
     // Expand/collapse a departure's calling pattern (lazy-fetched from /api/service).
-    async _toggleCallingPoints(btn) {
+    async _toggleCallingPoints(btn, callingPoints) {
         const wrap = btn.closest('.md-wrap');
         if (!wrap) return;
         const box = wrap.querySelector('.calling-points');
@@ -1632,7 +1634,7 @@ class PengeDash {
         if (box.dataset.loaded) return;
         box.innerHTML = '<span class="cp-loading">Loading stops…</span>';
         try {
-            const data = await fetch(`${CONFIG.DARWIN_API_URL}/api/service?rid=${encodeURIComponent(btn.dataset.rid)}`)
+            const data = callingPoints ? { callingPoints } : await fetch(`${CONFIG.DARWIN_API_URL}/api/service?rid=${encodeURIComponent(btn.dataset.rid)}`)
                 .then(r => r.ok ? r.json() : null);
             box.dataset.loaded = '1';
             box.innerHTML = this._renderCallingPoints((data && data.callingPoints) || [], this._currentModalStop && this._currentModalStop.name);
@@ -2073,13 +2075,13 @@ class PengeDash {
                 const loadingHtml = this._renderCoachLoading(d.loading);
                 const assocHtml = (d.association && d.association.label)
                     ? `<span class="assoc-chip ${this.escapeAttr(d.association.kind || '')}">${this.escapeHtml(d.association.label)}</span>` : '';
-                const canPin = !isBus && d.scheduledTime && darwinServed
+                const canPin = !isBus && d.scheduledTime && darwinServed && !d.forecastStatus
                     && Number.isFinite(+this._currentModalStop.lat);
                 const pinBtn = canPin
                     ? `<button class="dep-pin" data-time="${this.escapeAttr(d.scheduledTime)}" data-dest="${this.escapeAttr(d.dest)}" data-rid="${this.escapeAttr(d.rid || '')}" aria-label="Track this train">📌</button>` : '';
                 // "Calling at ›" (trains, via Darwin rid) / "Next stops ›" (buses, via TfL route).
-                const callBtn = (d.rid && darwinServed)
-                    ? `<button class="call-toggle" data-rid="${this.escapeAttr(d.rid)}">Calling at ›</button>` : '';
+                const callBtn = darwinServed && (d.rid || d.callingPoints?.length > 1)
+                    ? `<button class="call-toggle" data-rid="${this.escapeAttr(d.rid || '')}" data-row="${i}">Calling at ›</button>` : '';
                 const busCallBtn = (isBus && d.lineId)
                     ? `<button class="call-toggle" data-busline="${this.escapeAttr(d.lineId)}" data-busdir="${this.escapeAttr(d.direction || '')}" data-busdest="${this.escapeAttr(d.destName || d.dest || '')}">Next stops ›</button>` : '';
                 const busTrackBtn = (isBus && d.vehicleId)
@@ -2099,7 +2101,7 @@ class PengeDash {
                             ${platHtml}${exitHtml}${loadingHtml}${assocHtml}${reasonHtml}${freqHtml}${callBtn}${busCallBtn}${busTrackBtn}
                         </div>
                         <div class="modal-departure-time-col">
-                            <span class="modal-departure-time">${d.mins} min</span>
+                            <span class="modal-departure-time">${d.forecastStatus === 'delayed_no_estimate' ? 'Delayed · no estimate' : d.forecastStatus === 'no_information' ? 'Scheduled' : `${d.mins} min`}</span>
                             ${d.scheduledTime ? `<span class="departure-scheduled">${d.scheduledTime}</span>` : ''}
                         </div>
                         ${pinBtn}
@@ -2119,7 +2121,7 @@ class PengeDash {
             el.querySelectorAll('.call-toggle').forEach(btn => btn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 if (btn.dataset.busline) this._toggleBusCallingPoints(btn);
-                else this._toggleCallingPoints(btn);
+                else this._toggleCallingPoints(btn, rows[Number(btn.dataset.row)]?.callingPoints);
             }));
             // Wire "Track ›" — open the live bus tracker for this vehicle.
             el.querySelectorAll('.bus-track-btn').forEach(btn => btn.addEventListener('click', (ev) => {
@@ -2482,26 +2484,30 @@ class PengeDash {
             const local = this.stationMatches(name || '').find(s => JourneyGuidance.validJourneyCoordinates(s));
             if (local) { rLat = local.lat; rLon = local.lon; }
         }
+        let railResult = null;
         try {
             const [tflDeps, railBoard] = await Promise.all([
                 this._fetchStopArrivals(id).catch(() => []),
-                (hasRail && Number.isFinite(rLat) && Number.isFinite(rLon))
-                    ? this._fetchDarwinBoardWithRetry(rLat, rLon, { retry: false }).catch(() => ({ error: true, departures: [] }))
+                hasRail
+                    ? this._fetchNationalRailBoard(rLat, rLon, { name, id })
                     : Promise.resolve({ error: false, departures: [] })
             ]);
+            railResult = railBoard;
             const selfName = (name || '').toLowerCase();
             const railDeps = (!railBoard.error && Array.isArray(railBoard.departures) ? railBoard.departures : [])
                 .filter(d => typeof d.mins === 'number' && d.mins >= -1)
                 .map(d => ({
                     dest: d.destination ? this.cleanStationName(d.destination) : null,
                     platform: (d.platform && d.platform !== '-') ? String(d.platform) : '-',
-                    line: 'National Rail',
+                    line: d.line || 'National Rail',
                     lineId: 'national-rail',
                     mins: Math.max(0, d.mins),
                     due: Date.now() + Math.max(0, d.mins) * 60000,
                     scheduledTime: d.scheduledTime || '',
                     cancelled: !!d.cancelled,
                     delayed: !!d.delayed,
+                    forecastStatus: d.forecastStatus,
+                    callingPoints: d.callingPoints,
                     reason: d.reason || null,
                     rid: d.rid || null,
                     exitAdvice: d.exitAdvice || null,
@@ -2509,7 +2515,9 @@ class PengeDash {
                     association: d.association || null
                 }))
                 .filter(d => d.dest && d.dest.toLowerCase() !== selfName);
-            const merged = [...railDeps, ...(Array.isArray(tflDeps) ? tflDeps : [])];
+            const merged = [...railDeps, ...(Array.isArray(tflDeps) ? tflDeps : []).filter(d =>
+                !railDeps.length || !railBoard.provider || !['overground', 'elizabeth-line', 'tflrail'].includes(d.lineId)
+                && !/overground|windrush|liberty|lioness|mildmay|suffragette|weaver|elizabeth line/i.test(d.line || ''))];
             const seen = new Set();
             const deps = merged.filter(d => {
                 const key = `${(d.dest || '').toLowerCase()}|${d.scheduledTime || d.mins}|${d.platform}`;
@@ -2520,8 +2528,17 @@ class PengeDash {
             if (isBus) { this.busStopData = this.busStopData || {}; this.busStopData[id] = deps; }
             else this.stationData[id] = deps;
         } catch (e) { /* modal will show empty state */ }
-        this._currentModalStop = { id, name, isBus, modes: modeList };
+        this._currentModalStop = { id, name, isBus, modes: modeList, lat: rLat, lon: rLon };
         this.openStopModal(id, name, isBus);
+        if (hasRail && typeof document.querySelector === 'function') {
+            const subtitle = document.querySelector('#next-trains-modal .modal-subtitle');
+            if (subtitle && railResult?.provider === 'Trainiac') subtitle.textContent = 'National Rail via Trainiac';
+            if (subtitle && railResult?.error) subtitle.textContent = 'National Rail unavailable · check station board';
+            if (railResult?.error && !this.stationData[id]?.length) {
+                const target = document.getElementById('modal-departures');
+                if (target) target.innerHTML = '<div class="no-data">Live trains unavailable. Check the station board or National Rail.</div>';
+            }
+        }
     }
 
     async fetchActiveTransit() {
@@ -2630,9 +2647,9 @@ class PengeDash {
         if (!nr.length) return;
         await Promise.all(nr.map(async (st) => {
             try {
-                const url = `${CONFIG.DARWIN_API_URL}/api/board?lat=${st.lat}&lon=${st.lon}`;
-                const data = await fetch(url).then(r => r.ok ? r.json() : null);
-                if (!data || !Array.isArray(data.departures)) return;
+                const data = await this._fetchNationalRailBoard(st.lat, st.lon, st);
+                st.liveBoardChecked = !data.error;
+                if (data.error) return;
                 const selfName = (st.name || '').toLowerCase();
                 const deps = data.departures
                     .filter(d => typeof d.mins === 'number' && d.mins >= -1)
@@ -2644,6 +2661,8 @@ class PengeDash {
                         scheduledTime: d.scheduledTime || '',
                         cancelled: d.cancelled || false,
                         delayed: d.delayed || false,
+                        forecastStatus: d.forecastStatus,
+                        callingPoints: d.callingPoints,
                         reason: d.reason || null,
                         rid: d.rid || null,
                         exitAdvice: d.exitAdvice || null,
@@ -2660,7 +2679,7 @@ class PengeDash {
                     // Overlay TfL: the Darwin board carries real platform numbers
                     st.platformDirections = this.getPlatformDirections(deps);
                     // Inline preview shows running trains only (the modal handles cancelled).
-                    st.nextDepartures = deps.filter(d => !d.cancelled && Number.isFinite(d.mins) && d.mins >= 0).slice(0, 3);
+                    st.nextDepartures = deps.filter(d => !d.cancelled && (!d.forecastStatus || d.forecastStatus === 'forecast') && Number.isFinite(d.mins) && d.mins >= 0).slice(0, 3);
                     this.stationData[st.id] = deps;
                 }
             } catch (e) { /* skip */ }
@@ -4851,12 +4870,8 @@ class PengeDash {
     async _fetchLiveBoardForSlot({ lat, lon, stopId, mode, lineId, station }) {
         const darwinModes = ['national-rail', 'overground', 'elizabeth-line', 'tflrail'];
         let darwinResult = { error: false, departures: [] };
-        if (darwinModes.includes(mode) && lat && lon) {
-            const recentlyEmpty = Date.now() - (this._darwinEmptyAt || 0) < 60000;
-            darwinResult = await this._fetchDarwinBoardWithRetry(lat, lon, { retry: !recentlyEmpty });
-            if (!darwinResult.error && !darwinResult.departures.length) {
-                this._darwinEmptyAt = Date.now();
-            }
+        if (darwinModes.includes(mode)) {
+            darwinResult = await this._fetchNationalRailBoard(lat, lon, { name: station, id: stopId });
         }
         if (!darwinResult.error && darwinResult.departures.length) {
             return { ...darwinResult, source: 'darwin' };
@@ -4933,7 +4948,7 @@ class PengeDash {
                 }
                 if (fmt === 'short' && helper && typeof helper.selectConfidentDeparture === 'function') {
                     const now = Date.now();
-                    const confident = helper.selectConfidentDeparture(deps, time, dest, now);
+                    const confident = helper.selectConfidentDeparture(deps.filter(d => !d.forecastStatus || d.forecastStatus === 'forecast'), time, dest, now);
                     if (confident) {
                         const resolvedBoard = helper.resolveBoardDeparture(confident, now);
                         if ((resolvedBoard.source === 'live' || resolvedBoard.source === 'live-mins') && Number.isFinite(resolvedBoard.epochMs)) {
@@ -4975,7 +4990,7 @@ class PengeDash {
         }
         const all = Array.isArray(board.departures) ? board.departures : [];
         if (!all.length) {
-            slot.innerHTML = `<div class="jp-nt-loading">🚉 Live National Rail feed for ${this.escapeHtml(label)} is currently offline — check station boards before boarding.</div>`;
+            slot.innerHTML = `<div class="jp-nt-loading">No upcoming departures on the board for ${this.escapeHtml(label)}.</div>`;
             return;
         }
         const now = Date.now();
@@ -5012,10 +5027,12 @@ class PengeDash {
             const delayed = !cancelled && d.expectedTime && d.scheduledTime && d.expectedTime !== d.scheduledTime;
             let lateBy = delayed ? this._clockMinutes(d.expectedTime) - this._clockMinutes(d.scheduledTime) : 0;
             if (lateBy < -720) lateBy += 1440;
+            const scheduledOnly = ['delayed_no_estimate', 'no_information'].includes(d.forecastStatus);
             const statusHtml = cancelled ? '<span class="jp-nt-status cancelled">Cancelled</span>'
+                : scheduledOnly ? `<span class="jp-nt-status">${d.delayed ? 'Delayed · no estimate' : 'Scheduled'}</span>`
                 : delayed ? `<span class="jp-nt-status delayed">${lateBy > 0 ? '+' + lateBy + ' min' : 'Delayed'}</span>` : '';
             const platform = (d.platform && d.platform !== '-') ? ` · Plat ${this.escapeHtml(String(d.platform))}` : '';
-            const timeHtml = (!cancelled && dueEpoch != null)
+            const timeHtml = (!cancelled && !scheduledOnly && dueEpoch != null)
                 ? `<b class="jp-nt-mins" data-due="${dueEpoch}" data-zero="Departs now" data-prefix="Departs in ">${mins <= 0 ? 'Departs now' : 'Departs in ' + mins + ' min'}</b>`
                 : `<b class="jp-nt-mins">${this.escapeHtml(d.scheduledTime || '')}</b>`;
             return `<div class="jp-nt-row${cancelled ? ' cancelled' : ''}">
@@ -5024,7 +5041,7 @@ class PengeDash {
                 ${timeHtml}
             </div>`;
         }).join('');
-        slot.innerHTML = `<div class="jp-nt-head">🚉 Next trains from ${this.escapeHtml(label)}</div><div class="jp-nt-list">${rows}</div>`;
+        slot.innerHTML = `<div class="jp-nt-head">🚉 Next trains from ${this.escapeHtml(label)}${board.provider === 'Trainiac' ? ' · via Trainiac' : ''}</div><div class="jp-nt-list">${rows}</div>`;
     }
 
     // Replace a journey's scheduled bus-leg time with the live next arrivals of that
@@ -5613,7 +5630,7 @@ class PengeDash {
         // "Next trains from Anerley" etc — always name the boarding station so it's
         // never ambiguous which board this is, rather than a generic "TfL live".
         const source = tfL.compatible.length || tfL.all.length || rail.all.length
-            ? `Next ${segment.mode === 'bus' ? 'buses' : segment.mode === 'tram' ? 'trams' : 'trains'} from ${stationLabel}` : 'Scheduled';
+            ? `Next ${segment.mode === 'bus' ? 'buses' : segment.mode === 'tram' ? 'trams' : 'trains'} from ${stationLabel}${feed.provider === 'Trainiac' ? ' · via Trainiac' : ''}` : 'Scheduled';
         this._renderGuidedDepartures(panel, segment, index, feed.compatible, source, feed.all, this._isRailMode(segment.mode) ? rail.status : 'ok', stationLabel);
         this._renderGuidedPlatform(index, feed.compatible, segment);
     }
@@ -5662,36 +5679,16 @@ class PengeDash {
         }).sort((a, b) => this._departureView(a, now).mins - this._departureView(b, now).mins);
     }
 
-    // Fetch a Darwin /api/board, tolerating a cold station (backend warms a
-    // station's feed on first request, so the very first call can come back
-    // empty even though the station IS served). One retry after a short wait
-    // before we tell the user there is genuinely nothing — never confuse "cold,
-    // try again" with "the backend is down" (status distinguishes the two so the
-    // caller can show an honest message rather than a blank/false "no trains").
-    async _fetchDarwinBoardWithRetry(lat, lon, { retry = true } = {}) {
-        const url = `${CONFIG.DARWIN_API_URL}/api/board?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
-        const attempt = async () => {
-            const res = await fetch(url);
-            if (!res.ok) return { error: true, departures: [] };
-            const data = await res.json().catch(() => null);
-            // The service worker's offline fallback (sw.js) answers a failed API
-            // fetch with HTTP 200 + {error:'offline'} so the app can still render —
-            // but that is NOT a real (empty) board and must never be read as one,
-            // or a genuinely dead backend silently renders as "no trains running"
-            // (absence-is-not-assurance). Only an actual departures array counts.
-            if (!data || !Array.isArray(data.departures) || data.error) return { error: true, departures: [] };
-            return { error: false, departures: data.departures };
-        };
-        let result;
-        try { result = await attempt(); } catch (e) { result = { error: true, departures: [] }; }
-        if (retry && !result.error && result.departures.length === 0) {
-            await new Promise(r => setTimeout(r, 3000));
-            try {
-                const again = await attempt();
-                if (!again.error) result = again;
-            } catch (e) { /* keep the first (empty) result */ }
+    async _fetchNationalRailBoard(lat, lon, { id, crs, name } = {}) {
+        const known = (CONFIG.LIVE_NOW_STATIONS || []).find(st => st.id === id || (name && st.name.toLowerCase() === name.toLowerCase()));
+        try {
+            const result = await TransitData.loadRailBoard({ lat, lon, crs: crs || known?.crs, name }, {
+                railBase: CONFIG.DARWIN_API_URL, backupBase: CONFIG.RAIL_BACKUP_URL
+            });
+            return { ...result, error: false };
+        } catch (_) {
+            return { error: true, departures: [] };
         }
-        return result;
     }
 
     // Shared compatibility filter for a raw Darwin board: destination/direction
@@ -5709,9 +5706,9 @@ class PengeDash {
             const destinationMatches = this._journeyNamesMatch(departure.destination || departure.dest, toName) ||
                 this._journeyNamesMatch(departure.destination || departure.dest, direction);
             if (destinationMatches) return departure;
-            if (!departure.rid) return null;
+            if (!departure.rid && !departure.callingPoints) return null;
             try {
-                const service = await fetch(`${CONFIG.DARWIN_API_URL}/api/service?rid=${encodeURIComponent(departure.rid)}`)
+                const service = departure.callingPoints ? { callingPoints: departure.callingPoints } : await fetch(`${CONFIG.DARWIN_API_URL}/api/service?rid=${encodeURIComponent(departure.rid)}`)
                     .then(r => r.ok ? r.json() : null);
                 const points = service?.callingPoints || [];
                 const helper = globalThis.JourneyGuidance;
@@ -5731,7 +5728,7 @@ class PengeDash {
     async _guidedDarwinDepartures(segment, now) {
         const c = segment.departureCoordinates;
         if (!c || !Number.isFinite(+c.lat) || !Number.isFinite(+c.lon)) return { compatible: [], all: [], status: 'unavailable' };
-        const board = await this._fetchDarwinBoardWithRetry(c.lat, c.lon);
+        const board = await this._fetchNationalRailBoard(c.lat, c.lon, { name: segment.fromName, id: segment.departureStopId });
         if (board.error) return { compatible: [], all: [], status: 'error' };
         const plannedClock = this._clockMinutes(this._departureClock(segment.departureTime));
         // Drop trains that leave before the traveller can reach this platform
@@ -5744,11 +5741,11 @@ class PengeDash {
         };
         const all = board.departures
             .filter(d => d && reachable(d)).slice(0, 8)
-            .map(d => ({ ...d, minutes: this._minutesUntilClock(d.expectedTime || d.scheduledTime, now) }))
+            .map(d => ({ ...d, minutes: Number.isFinite(d.due) ? Math.ceil((d.due - now) / 60000) : this._minutesUntilClock(d.expectedTime || d.scheduledTime, now) }))
             .filter(d => d.minutes == null || d.minutes >= -1);
         const compatible = await this._filterCompatibleDarwinDepartures(
-            all.filter(d => !d.cancelled), { fromName: segment.fromName, toName: segment.toName, direction: segment.direction, plannedClock });
-        return { compatible, all, status: all.length ? 'ok' : 'empty' };
+            all.filter(d => !d.cancelled && (!d.forecastStatus || d.forecastStatus === 'forecast')), { fromName: segment.fromName, toName: segment.toName, direction: segment.direction, plannedClock });
+        return { compatible, all, provider: board.provider, status: all.length ? 'ok' : 'empty' };
     }
 
     _journeyNamesMatch(left, right) {
@@ -5780,7 +5777,7 @@ class PengeDash {
                 : (seconds != null && Number.isFinite(+seconds) ? Math.floor(+seconds / 60) : this._minutesUntilClock(row.expectedTime || row.scheduledTime, now)));
         const scheduled = row.expectedTime || row.scheduledTime || row.expectedArrival || row.aimedDepartureTime || '';
         const destination = this._tidyBusDest(row.destinationName || row.destination || row.towards || row.dest || 'Destination not shown');
-        return { mins, scheduled: this._departureClock(scheduled), destination, platform: row.platformName || row.platform || '', vehicleId: row.vehicleId || row.serviceId || row.rid || '', line: row.lineName || row.line || '', lineId: row.lineId || '', works: !!row.works };
+        return { mins, scheduled: this._departureClock(scheduled), destination, platform: row.platformName || row.platform || '', vehicleId: row.vehicleId || row.serviceId || row.rid || '', line: row.lineName || row.line || '', lineId: row.lineId || '', works: !!row.works, cancelled: !!row.cancelled, forecastStatus: row.forecastStatus };
     }
 
     _departureKey(row) {
@@ -5799,7 +5796,7 @@ class PengeDash {
                 return;
             }
             if (boardStatus === 'empty') {
-                panel.innerHTML = `<p class="scheduled-fallback board-cold"><b>Checking live trains…</b><span>${this.escapeHtml(stationLabel)}'s board is still loading — try again shortly.</span></p>`;
+                panel.innerHTML = `<p class="scheduled-fallback"><b>No upcoming departures</b><span>None on the board for ${this.escapeHtml(stationLabel)}.</span></p>`;
                 return;
             }
         }
@@ -5821,7 +5818,8 @@ class PengeDash {
         const restoreExpandFocus = document.activeElement === panel.querySelector('.guided-expand');
         const rowHtml = (row, i) => `<div class="guided-departure${row.works ? ' suitable' : ''}">
             <span class="guided-departure-main"><b>${row.works ? (i === 0 ? 'Next suitable' : 'Works for this journey') : this.escapeHtml(row.line || 'Other service')}</b><span>${this.escapeHtml(row.destination)}</span>${segment.mode !== 'bus' && row.platform && row.platform !== '-' ? `<small>Platform ${this.escapeHtml(String(row.platform))}</small>` : ''}</span>
-            <span class="guided-departure-time">${row.mins == null ? this.escapeHtml(row.scheduled) : (row.mins <= 0 ? 'Due' : `${row.mins} min`)}<small>${this.escapeHtml(row.scheduled)}</small></span>
+            <span class="guided-departure-time">${row.cancelled ? 'Cancelled' : row.forecastStatus === 'delayed_no_estimate' ? 'Delayed · no estimate'
+                : row.forecastStatus === 'no_information' ? 'Scheduled' : row.mins == null ? '' : row.mins <= 0 ? 'Due' : `${row.mins} min`}<small>${this.escapeHtml(row.scheduled)}</small></span>
             ${row.vehicleId && segment.mode === 'bus' ? `<button class="journey-track-bus" data-vehicle="${this.escapeAttr(row.vehicleId)}" data-line="${this.escapeAttr(row.line || segment.lines?.[0]?.name || '')}" data-lineid="${this.escapeAttr(row.lineId || '')}" data-dest="${this.escapeAttr(row.destination || '')}" data-stop="${this.escapeAttr(segment.departureStopId || '')}" aria-label="Track this bus">Track</button>` : ''}
         </div>`;
         const fallback = `<p class="scheduled-fallback"><b>Scheduled ${this.escapeHtml(this._departureClock(segment.departureTime))}</b><span>No suitable live departure is available yet.</span></p>`;
