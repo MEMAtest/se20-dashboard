@@ -471,7 +471,7 @@ test('openSearchedStation merges live National Rail departures with TfL arrivals
     const { app } = harness();
     app.stationData = {};
     app._fetchStopArrivals = async () => [{ dest: 'Stratford', platform: '4', line: 'Jubilee', lineId: 'jubilee', mins: 2, scheduledTime: '07:30' }];
-    app._fetchDarwinBoardWithRetry = async () => ({
+    app._fetchNationalRailBoard = async () => ({
         error: false,
         departures: [{ destination: 'London Charing Cross', platform: '9', mins: 1, scheduledTime: '07:29', cancelled: false, delayed: false }]
     });
