@@ -184,6 +184,20 @@ class PengeDash {
             b.addEventListener('click', () => handler(b)));
         document.querySelectorAll('#bottom-nav .bn-btn').forEach(b =>
             b.addEventListener('click', () => handler(b)));
+        try {
+            const savedView = localStorage.getItem('pengedash-buses-view');
+            this.busesViewMode = savedView === 'by-stop' ? 'by-stop' : 'soonest';
+        } catch (_) { this.busesViewMode = 'soonest'; }
+        document.querySelectorAll('[data-buses-view]').forEach(btn => {
+            btn.setAttribute('aria-pressed', String(btn.dataset.busesView === this.busesViewMode));
+            btn.addEventListener('click', () => {
+                this.busesViewMode = btn.dataset.busesView === 'by-stop' ? 'by-stop' : 'soonest';
+                try { localStorage.setItem('pengedash-buses-view', this.busesViewMode); } catch (_) {}
+                document.querySelectorAll('[data-buses-view]').forEach(b =>
+                    b.setAttribute('aria-pressed', String(b.dataset.busesView === this.busesViewMode)));
+                this.renderBusesScreen();
+            });
+        });
     }
 
     // The single source of truth for "is this history state's journeyIndex
@@ -1014,6 +1028,7 @@ class PengeDash {
             const saved = JSON.parse(localStorage.getItem('pengedash-fav-lines') || '[]');
             this._favLineIds = Array.isArray(saved) ? saved.filter(id => /^[a-z0-9-]{1,80}$/.test(id)).slice(0, 60) : [];
         } catch (e) { this._favLineIds = []; }
+        try { this._lineAlertsOn = localStorage.getItem('pengedash-line-alerts') === '1'; } catch (_) { this._lineAlertsOn = false; }
         document.querySelectorAll('[data-network-mode]').forEach(button => button.addEventListener('click', () => {
             this.networkMode = button.dataset.networkMode;
             this._networkLineFocus = null;
@@ -1049,6 +1064,100 @@ class PengeDash {
         try { localStorage.setItem('pengedash-fav-lines', JSON.stringify(this._favLineIds)); } catch (e) { /* preferences unavailable */ }
         this._renderNetworkLines();
         this._openPendingWidgetLine();
+        if (this._lineAlertsOn) this._syncLineDisruptionAlerts();
+    }
+
+    _pinCommuteLines() {
+        const defaults = ['windrush', 'jubilee', 'southern', 'southeastern'];
+        const merged = [...new Set([...(this._favLineIds || []), ...defaults])].slice(0, 60);
+        this._favLineIds = merged;
+        try { localStorage.setItem('pengedash-fav-lines', JSON.stringify(merged)); } catch (_) {}
+        this._renderNetworkLines();
+        if (this._lineAlertsOn) this._syncLineDisruptionAlerts();
+        this._toast?.('★ Pinned Windrush, Jubilee, Southern & Southeastern');
+    }
+
+    async toggleLineDisruptionAlerts() {
+        if (this._lineAlertsOn) return this._disableLineDisruptionAlerts();
+        return this._enableLineDisruptionAlerts();
+    }
+
+    async _enableLineDisruptionAlerts() {
+        const ids = (this._favLineIds || []).slice(0, 20);
+        if (!ids.length) { this._toast?.('Star at least one line first to enable alerts.'); return; }
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+            this._toast?.('Push notifications aren’t supported on this browser.'); return;
+        }
+        try {
+            const meta = await fetch(`${CONFIG.DARWIN_API_URL}/api/push/vapid`, { cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(r => r.json());
+            if (!meta || !meta.enabled || !meta.publicKey) { this._toast?.('Push alerts aren’t available yet.'); return; }
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') { this._toast?.('Allow notifications to get favourite-line delay alerts.'); return; }
+            const reg = await navigator.serviceWorker.ready;
+            const sub = await reg.pushManager.getSubscription()
+                || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: this._vapidToBytes(meta.publicKey) });
+            const res = await fetch(`${CONFIG.DARWIN_API_URL}/api/push/lines/subscribe`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ subscription: sub, lineIds: ids }),
+                signal: AbortSignal.timeout(6000)
+            });
+            if (!res.ok) { this._toast?.('Could not enable favourite-line alerts.'); return; }
+            this._lineAlertsOn = true;
+            try { localStorage.setItem('pengedash-line-alerts', '1'); } catch (_) {}
+            this._renderNetworkLines();
+            this._toast?.(`🔔 You’ll be alerted if ${ids.length === 1 ? 'your saved line has' : 'any saved line has'} delays.`);
+        } catch (_) { this._toast?.('Could not enable favourite-line alerts.'); }
+    }
+
+    async _disableLineDisruptionAlerts() {
+        try {
+            const reg = ('serviceWorker' in navigator) ? await navigator.serviceWorker.ready : null;
+            const sub = reg ? await reg.pushManager.getSubscription() : null;
+            if (sub) {
+                await fetch(`${CONFIG.DARWIN_API_URL}/api/push/lines/unsubscribe`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ endpoint: sub.endpoint }),
+                    signal: AbortSignal.timeout(6000)
+                });
+            }
+        } catch (_) { /* best effort */ }
+        this._lineAlertsOn = false;
+        try { localStorage.removeItem('pengedash-line-alerts'); } catch (_) {}
+        this._renderNetworkLines();
+        this._toast?.('🔕 Favourite-line delay alerts turned off.');
+    }
+
+    async _syncLineDisruptionAlerts() {
+        const ids = (this._favLineIds || []).slice(0, 20);
+        if (!ids.length) { return this._disableLineDisruptionAlerts(); }
+        try {
+            const reg = ('serviceWorker' in navigator) ? await navigator.serviceWorker.ready : null;
+            const sub = reg ? await reg.pushManager.getSubscription() : null;
+            if (!sub) return;
+            await fetch(`${CONFIG.DARWIN_API_URL}/api/push/lines/subscribe`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ subscription: sub, lineIds: ids }),
+                signal: AbortSignal.timeout(6000)
+            });
+        } catch (_) { /* ignore background sync error */ }
+    }
+
+    _renderPlanFavLineAlert() {
+        const box = document.getElementById('plan-fav-alert');
+        if (!box) return;
+        const all = this._networkLines || [];
+        const favIssues = (this._favLineIds || [])
+            .map(id => all.find(l => l.id === id))
+            .filter(Boolean)
+            .filter(l => ['bad', 'warn'].includes(JourneyNetworkMap.statusSummary(l).tone));
+        if (!favIssues.length) { box.innerHTML = ''; return; }
+        box.innerHTML = `<strong>⚠️ Favourite line alert:</strong>${favIssues.map(line => {
+            const state = JourneyNetworkMap.statusSummary(line);
+            const name = LINE_META[line.id]?.name || line.name;
+            return `<button type="button" data-plan-fav-line="${this.escapeAttr(line.id)}">${this.escapeHtml(name)} · ${this.escapeHtml(state.text)} ›</button>`;
+        }).join('')}`;
+        box.querySelectorAll('[data-plan-fav-line]').forEach(btn =>
+            btn.addEventListener('click', () => this.openLineDetail(btn.dataset.planFavLine)));
     }
 
     _openPendingWidgetLine() {
@@ -1170,15 +1279,25 @@ class PengeDash {
         const saved = document.getElementById('network-saved');
         if (saved) {
             const stations = (this.favStations || []).filter(s => !s.isBus).slice(0, 8);
-            saved.innerHTML = `<h3>Saved lines &amp; stations</h3><div class="network-saved-pills">${favIds.map(id => {
+            const alertsBtn = favIds.length
+                ? `<button type="button" class="line-alerts-btn" id="line-alerts-toggle" aria-pressed="${!!this._lineAlertsOn}">${this._lineAlertsOn ? '🔔 Delay alerts ON' : '🔕 Alert me on delays'}</button>`
+                : '';
+            const quickPinBtn = !favIds.length
+                ? `<button type="button" class="line-quick-pin" id="line-quick-pin-commute">★ Pin my commute lines (Windrush, Jubilee, Southern, Southeastern)</button>`
+                : '';
+            saved.innerHTML = `<div class="line-alerts-bar"><h3>Saved lines &amp; stations</h3>${alertsBtn}</div><div class="network-saved-pills">${favIds.map(id => {
                 const detail = this.lineDetails?.[id];
                 const tone = detail?.raw ? JourneyNetworkMap.statusSummary(detail.raw).tone : '';
                 const stText = detail?.status && detail.status !== 'Good Service' ? ` · ${detail.status}` : '';
                 return `<button type="button" class="${tone === 'bad' || tone === 'warn' ? 'is-issue' : ''}" data-saved-line="${this.escapeAttr(id)}">★ ${this.escapeHtml(detail?.name || id)}${this.escapeHtml(stText)}</button>`;
-            }).join('')}${stations.map((s, i) => `<button type="button" data-saved-station="${i}">${this.escapeHtml(s.name)}</button>`).join('') || ''}</div>${!stations.length && !favIds.length ? '<p>Tap ☆ next to any line below to pin it here and get instant disruption warnings.</p>' : ''}`;
+            }).join('')}${stations.map((s, i) => `<button type="button" data-saved-station="${i}">${this.escapeHtml(s.name)}</button>`).join('') || ''}</div>${!stations.length && !favIds.length ? '<p>Tap ☆ next to any line below to pin it here and get instant disruption warnings.</p>' : ''}${quickPinBtn}`;
             saved.querySelectorAll('[data-saved-line]').forEach(b => b.addEventListener('click', () => this.openLineDetail(b.dataset.savedLine)));
             saved.querySelectorAll('[data-saved-station]').forEach(b => b.addEventListener('click', () => this.openStationHub(stations[+b.dataset.savedStation])));
+            document.getElementById('line-alerts-toggle')?.addEventListener('click', () => this.toggleLineDisruptionAlerts());
+            document.getElementById('line-quick-pin-commute')?.addEventListener('click', () => this._pinCommuteLines());
         }
+        this._renderPlanFavLineAlert();
+        this.renderCommuteCard?.();
         target.innerHTML = Object.entries(JourneyNetworkMap.modes).filter(([key]) => key !== 'bus').map(([key, title]) => {
             const group = selected.filter(line => JourneyNetworkMap.lineMode(line) === key);
             if (!group.length) return '';
@@ -1884,45 +2003,105 @@ class PengeDash {
             .slice(0, 20);
     }
 
+    _groupNearbyBusesByStop() {
+        const groups = [];
+        (this.nearbyBusStops || []).forEach(stop => {
+            const walk = Math.max(1, Math.round((stop.distance || 0) / 80));
+            const arrivals = ((this.busStopData && this.busStopData[stop.id]) || [])
+                .slice()
+                .sort((a, b) => (a.mins ?? 999) - (b.mins ?? 999));
+            if (!arrivals.length) return;
+            const rows = arrivals.slice(0, 6).map(a => {
+                const laterSame = arrivals
+                    .filter(x => x.line === a.line && x.direction === a.direction && x.mins > a.mins)
+                    .sort((x, y) => x.mins - y.mins);
+                return {
+                    line: a.line, lineId: a.lineId, dest: a.dest, direction: a.direction,
+                    mins: a.mins, due: a.due, vehicleId: a.vehicleId,
+                    stopId: stop.id, stopName: stop.name, stopIndicator: stop.indicator || '', stopTowards: stop.towards || '',
+                    walk, boardIn: a.mins - walk, nextCandidates: laterSame
+                };
+            });
+            groups.push({
+                id: stop.id, name: stop.name,
+                indicator: (stop.indicator || '').replace(/^Stop\s+/i, '').trim(),
+                towards: stop.towards || '', walk, distance: stop.distance || 0, rows
+            });
+        });
+        return groups.sort((a, b) => a.distance - b.distance);
+    }
+
+    _busRowHtml(r, { compactStop = false } = {}) {
+        const catch_ = this._catchability(r.mins, r.walk, (r.nextCandidates || []).map(c => c.mins));
+        const disrupt = (this.busDisruptions && this.busDisruptions[r.lineId]) ? '<span class="disrupt-chip">⚠️ Diversion</span>' : '';
+        const missedNote = catch_.struckMins != null
+            ? `<span class="mins-missed">${catch_.struckMins <= 0 ? 'due' : catch_.struckMins + ' min'}</span>` : '';
+        const promoted = catch_.struckMins != null ? (r.nextCandidates || []).find(c => c.mins === catch_.displayMins) : null;
+        const dueEpoch = promoted ? promoted.due : r.due;
+        const stopLetter = (r.stopIndicator || '').replace(/^Stop\s+/i, '').trim();
+        const stopBadge = stopLetter ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(stopLetter)}</span>` : '';
+        const fromLine = compactStop
+            ? (disrupt ? `<span class="bus-from">${disrupt}</span>` : '')
+            : `<span class="bus-from">${stopBadge}<span class="bus-station-name">${this.escapeHtml(r.stopName)}</span> · ${r.walk} min walk ${disrupt}</span>`;
+        return `
+        <button class="bus-row catch-${catch_.tier}" data-vehicle="${this.escapeAttr(r.vehicleId)}" data-line="${this.escapeAttr(r.line)}" data-lineid="${this.escapeAttr(r.lineId)}" data-dest="${this.escapeAttr(r.dest)}" data-stopid="${this.escapeAttr(r.stopId)}" data-stopname="${this.escapeAttr(r.stopName)}" data-stopletter="${this.escapeAttr(stopLetter)}" data-dir="${this.escapeAttr(r.direction || '')}">
+            <span class="bus-line">${this.escapeHtml(r.line)}</span>
+            <span class="bus-mid">
+                <span class="bus-dest">→ ${this.escapeHtml(r.dest)}</span>
+                ${fromLine}
+                <span class="catch-chip ${catch_.tier}">${catch_.label}</span>
+            </span>
+            <span class="bus-right">
+                ${missedNote}
+                <span class="mins ${catch_.displayMuted ? 'muted' : ''} ${catch_.displayMins <= 3 ? 'urgent' : ''}" data-due="${dueEpoch}">${catch_.displayMins <= 0 ? 'due' : catch_.displayMins + ' min'}</span>
+                <span class="ni-chev">›</span>
+            </span>
+        </button>`;
+    }
+
     renderBusesScreen() {
         const el = document.getElementById('buses-list');
         if (!el) return;
         const upd = document.getElementById('buses-updated');
         if (upd) upd.textContent = this.getTimeAgo(new Date());
-        const rows = this._flattenNearbyBuses();
-        if (!rows.length) {
-            el.innerHTML = (this.nearbyBusStops || []).length
-                ? '<div class="no-data">No live buses right now — check back in a moment.</div>'
-                : '<div class="no-data">No bus stops nearby.</div>';
-            return;
+        const hint = document.getElementById('buses-hint');
+        const byStop = this.busesViewMode === 'by-stop';
+        if (hint) {
+            hint.textContent = byStop
+                ? 'Grouped by bus stop & stand. Tap a bus to track it live, or tap a stop for its full board.'
+                : 'Sorted by the soonest bus you can actually catch. Tap one to see where it is.';
         }
-        el.innerHTML = rows.map(r => {
-            const catch_ = this._catchability(r.mins, r.walk, (r.nextCandidates || []).map(c => c.mins));
-            const disrupt = (this.busDisruptions && this.busDisruptions[r.lineId]) ? '<span class="disrupt-chip">⚠️ Diversion</span>' : '';
-            // Big number must be the one the user can act on — when the tier is
-            // "miss" that's the promoted next CATCHABLE bus (catch_.displayMins),
-            // with the unreachable one demoted to a struck-through note, not dropped.
-            const missedNote = catch_.struckMins != null
-                ? `<span class="mins-missed">${catch_.struckMins <= 0 ? 'due' : catch_.struckMins + ' min'}</span>` : '';
-            const promoted = catch_.struckMins != null ? (r.nextCandidates || []).find(c => c.mins === catch_.displayMins) : null;
-            const dueEpoch = promoted ? promoted.due : r.due;
-            const stopLetter = (r.stopIndicator || '').replace(/^Stop\s+/i, '').trim();
-            const stopBadge = stopLetter ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(stopLetter)}</span>` : '';
-            return `
-            <button class="bus-row catch-${catch_.tier}" data-vehicle="${this.escapeAttr(r.vehicleId)}" data-line="${this.escapeAttr(r.line)}" data-lineid="${this.escapeAttr(r.lineId)}" data-dest="${this.escapeAttr(r.dest)}" data-stopid="${this.escapeAttr(r.stopId)}" data-stopname="${this.escapeAttr(r.stopName)}" data-stopletter="${this.escapeAttr(stopLetter)}" data-dir="${this.escapeAttr(r.direction || '')}">
-                <span class="bus-line">${this.escapeHtml(r.line)}</span>
-                <span class="bus-mid">
-                    <span class="bus-dest">→ ${this.escapeHtml(r.dest)}</span>
-                    <span class="bus-from">${stopBadge}<span class="bus-station-name">${this.escapeHtml(r.stopName)}</span> · ${r.walk} min walk ${disrupt}</span>
-                    <span class="catch-chip ${catch_.tier}">${catch_.label}</span>
-                </span>
-                <span class="bus-right">
-                    ${missedNote}
-                    <span class="mins ${catch_.displayMuted ? 'muted' : ''} ${catch_.displayMins <= 3 ? 'urgent' : ''}" data-due="${dueEpoch}">${catch_.displayMins <= 0 ? 'due' : catch_.displayMins + ' min'}</span>
-                    <span class="ni-chev">›</span>
-                </span>
-            </button>`;
-        }).join('');
+        if (byStop) {
+            const groups = this._groupNearbyBusesByStop();
+            if (!groups.length) {
+                el.innerHTML = (this.nearbyBusStops || []).length
+                    ? '<div class="no-data">No live buses right now — check back in a moment.</div>'
+                    : '<div class="no-data">No bus stops nearby.</div>';
+                return;
+            }
+            el.innerHTML = groups.map(g => {
+                const badge = g.indicator ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(g.indicator)}</span>` : '';
+                const meta = `${g.walk} min walk${g.towards ? ` · towards ${this.escapeHtml(g.towards)}` : ''}`;
+                return `<section class="bus-stop-group">
+                    <button type="button" class="bus-stop-group-head" data-open-stop="${this.escapeAttr(g.id)}" data-open-stop-name="${this.escapeAttr(g.name)}">
+                        <span class="bus-stop-group-title"><strong>${badge}${this.escapeHtml(g.name)}</strong><small>${meta}</small></span>
+                        <span class="bus-stop-group-board">Full board ›</span>
+                    </button>
+                    <div class="bus-stop-group-rows">${g.rows.map(r => this._busRowHtml(r, { compactStop: true })).join('')}</div>
+                </section>`;
+            }).join('');
+            el.querySelectorAll('[data-open-stop]').forEach(btn => btn.addEventListener('click', () =>
+                this.openStopModal(btn.dataset.openStop, btn.dataset.openStopName, true)));
+        } else {
+            const rows = this._flattenNearbyBuses();
+            if (!rows.length) {
+                el.innerHTML = (this.nearbyBusStops || []).length
+                    ? '<div class="no-data">No live buses right now — check back in a moment.</div>'
+                    : '<div class="no-data">No bus stops nearby.</div>';
+                return;
+            }
+            el.innerHTML = rows.map(r => this._busRowHtml(r)).join('');
+        }
         el.querySelectorAll('.bus-row').forEach(btn => btn.addEventListener('click', () => {
             const d = btn.dataset;
             this.openBusTracker({ vehicleId: d.vehicle, line: d.line, lineId: d.lineid, dest: d.dest,
@@ -3033,59 +3212,181 @@ class PengeDash {
         document.getElementById('next-trains-modal').classList.remove('active');
     }
 
-    // ==================== COMMUTE BOARDS (Home ⇄ Work) ====================
+    // ==================== COMMUTE BOARDS (Home ⇄ Work + Cargo Bike Briefing) ====================
+    _defaultWorkPlace() {
+        return { label: 'Work (Canary Wharf)', postcode: 'E14 5AB', lat: 51.5051, lon: -0.0209, isDefault: true };
+    }
     loadWork() {
-        try { this.workPlace = JSON.parse(localStorage.getItem('pengedash-work')) || null; }
-        catch (e) { this.workPlace = null; }
+        try { this.workPlace = JSON.parse(localStorage.getItem('pengedash-work')) || this._defaultWorkPlace(); }
+        catch (e) { this.workPlace = this._defaultWorkPlace(); }
+        try {
+            const prof = localStorage.getItem('pengedash-bike-prof');
+            this.bikeProficiency = ['Easy', 'Moderate', 'Fast'].includes(prof) ? prof : 'Moderate';
+        } catch (_) { this.bikeProficiency = 'Moderate'; }
     }
     saveWork(place) {
         this.workPlace = place;
+        this._commuteBriefCache = {};
         try { localStorage.setItem('pengedash-work', JSON.stringify(place)); } catch (e) { /* ignore */ }
         this.renderCommuteCard();
+        this._fetchCommuteBriefing(true);
     }
     _placeShort(label) {
         return (label || '').replace(/^(Home|Work)\s*\(?/i, '').replace(/\)\s*$/, '').trim() || (label || '');
     }
+    _commuteGreeting(hour = new Date().getHours()) {
+        if (hour < 12) return 'Good morning';
+        if (hour < 18) return 'Good afternoon';
+        return 'Good evening';
+    }
     _commuteDefaultDir() { return new Date().getHours() < 14 ? 'toWork' : 'toHome'; }  // AM → Work, PM → Home
+
+    _commuteVerdict(lineIds = []) {
+        const ids = lineIds.length ? lineIds : ['windrush', 'jubilee', 'southern', 'thameslink'];
+        const all = this._networkLines || [];
+        const tracked = ids.map(id => all.find(l => l.id === id)).filter(Boolean);
+        if (!tracked.length) return { cls: 'clear', text: 'Checking live line status for your commute…' };
+        const bad = tracked.filter(l => JourneyNetworkMap.statusSummary(l).tone === 'bad');
+        const warn = tracked.filter(l => JourneyNetworkMap.statusSummary(l).tone === 'warn');
+        const issues = [...bad, ...warn];
+        if (!issues.length) {
+            const names = tracked.slice(0, 2).map(l => LINE_META[l.id]?.name || l.name).join(' or ');
+            return { cls: 'clear', text: `✓ All clear — no blockages on ${names}` };
+        }
+        const first = issues[0];
+        const st = JourneyNetworkMap.statusSummary(first);
+        const name = LINE_META[first.id]?.name || first.name;
+        const extra = issues.length > 1 ? ` (+${issues.length - 1} more)` : '';
+        return { cls: bad.length ? 'bad' : 'warn', text: `⚠️ Heads up: ${name} has ${st.text}${extra}` };
+    }
+
+    _bikeWeatherNudge() {
+        const w = this.currentWeather;
+        if (!w) return '';
+        const icon = w.icon || '🌤️';
+        if (w.rainChance >= 60) return `${icon} ${w.temp}°C · Rain ${w.rainChance}% — maybe take the train today`;
+        if (w.windSpeed >= 22) return `💨 ${w.temp}°C · Windy (${w.windSpeed} mph) — extra headwind on the cargo bike`;
+        if (w.rainChance >= 30) return `${icon} ${w.temp}°C · ${w.rainChance}% rain chance — pack waterproofs`;
+        return `${icon} ${w.temp}°C · Dry & calm — great ride or walk weather`;
+    }
+
+    async _fetchCommuteBriefing(force = false) {
+        if (!this.workPlace || typeof fetch !== 'function') return;
+        const dir = this._commuteDir || this._commuteDefaultDir();
+        const home = this.home || (typeof CONFIG !== 'undefined' && CONFIG.LOCATION) || { label: 'Home (SE20)', lat: 51.405312, lon: -0.0566 };
+        const from = dir === 'toHome' ? this.workPlace : home;
+        const to = dir === 'toHome' ? home : this.workPlace;
+        if (!Number.isFinite(+from?.lat) || !Number.isFinite(+to?.lat)) return;
+        this._commuteBriefCache = this._commuteBriefCache || {};
+        const key = `${dir}:${(+from.lat).toFixed(4)},${(+from.lon).toFixed(4)}->${(+to.lat).toFixed(4)},${(+to.lon).toFixed(4)}`;
+        const cached = this._commuteBriefCache[key];
+        if (!force && cached && Date.now() - cached.at < 3 * 60 * 1000) return;
+        if (this._commuteFetchingKey === key) return;
+        this._commuteFetchingKey = key;
+        const auth = this._tflAuth('&');
+        const base = `https://api.tfl.gov.uk/Journey/JourneyResults/${from.lat},${from.lon}/to/${to.lat},${to.lon}`;
+        try {
+            const [transitRes, bikeFastRes, bikeModRes] = await Promise.all([
+                fetch(`${base}?mode=tube,overground,dlr,elizabeth-line,national-rail,bus,walking&journeyPreference=LeastTime${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch(`${base}?mode=cycle&bikeProficiency=Fast${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch(`${base}?mode=cycle&bikeProficiency=Moderate${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null)
+            ]);
+            const bestTransit = (transitRes?.journeys || []).slice().sort((a, b) => (a.duration || 999) - (b.duration || 999))[0] || null;
+            const fastBike = bikeFastRes?.journeys?.[0] || null;
+            const modBike = bikeModRes?.journeys?.[0] || null;
+            const transitLines = [];
+            (bestTransit?.legs || []).forEach(l => {
+                const lid = l.routeOptions?.[0]?.lineIdentifier?.id;
+                if (lid && !transitLines.includes(lid)) transitLines.push(lid);
+            });
+            const transitSteps = (bestTransit?.legs || [])
+                .filter(l => l.mode?.id !== 'walking' || (l.duration || 0) >= 3)
+                .map(l => l.mode?.id === 'walking' ? `🚶 ${l.duration}m` : (l.routeOptions?.[0]?.name || l.mode?.id || ''))
+                .filter(Boolean).slice(0, 4).join(' › ');
+            const arrClock = bestTransit?.arrivalDateTime
+                ? new Date(bestTransit.arrivalDateTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+            const fare = bestTransit?.fare?.totalCost != null ? `£${(bestTransit.fare.totalCost / 100).toFixed(2)}` : '';
+            this._commuteBriefCache[key] = {
+                at: Date.now(),
+                transit: bestTransit ? { duration: bestTransit.duration, steps: transitSteps, arrClock, fare, lineIds: transitLines } : null,
+                bike: fastBike ? {
+                    fastMins: fastBike.duration,
+                    fastKm: fastBike.legs?.[0]?.distance ? (fastBike.legs[0].distance / 1000).toFixed(1) : null,
+                    modMins: modBike?.duration || null
+                } : null
+            };
+        } finally {
+            if (this._commuteFetchingKey === key) this._commuteFetchingKey = null;
+        }
+        this.renderCommuteCard();
+    }
 
     renderCommuteCard() {
         const el = document.getElementById('commute-card');
         if (!el) return;
-        if (!this.workPlace) {
-            el.innerHTML = `
-                <div class="commute-head"><span class="commute-title">🚉 My commute</span></div>
-                <button class="commute-setup" id="commute-set-work">＋ Set work location for one-tap boards</button>`;
-            const b = document.getElementById('commute-set-work');
-            if (b) b.addEventListener('click', () => this.setWorkLocation());
-            return;
-        }
-        const dir = this._commuteDefaultDir();
-        const home = this.home || CONFIG.LOCATION;
+        if (!this.workPlace) this.workPlace = this._defaultWorkPlace();
+        const dir = this._commuteDir || (this._commuteDir = this._commuteDefaultDir());
+        const home = this.home || (typeof CONFIG !== 'undefined' && CONFIG.LOCATION) || { label: 'Home (SE20)', lat: 51.405312, lon: -0.0566 };
         const homeName = this._placeShort(home.label || 'Home');
-        const workName = this._placeShort(this.workPlace.label || 'Work');
+        const workName = this._placeShort(this.workPlace.label || 'Canary Wharf');
+        const from = dir === 'toHome' ? this.workPlace : home;
+        const to = dir === 'toHome' ? home : this.workPlace;
+        const key = `${dir}:${(+from.lat).toFixed(4)},${(+from.lon).toFixed(4)}->${(+to.lat).toFixed(4)},${(+to.lon).toFixed(4)}`;
+        const brief = this._commuteBriefCache?.[key] || null;
+        if (!brief && !this._commuteFetchingKey) this._fetchCommuteBriefing();
+
+        const verdict = this._commuteVerdict(brief?.transit?.lineIds || []);
+        const routeTitle = dir === 'toHome'
+            ? `💼 ${workName} → 🏠 ${homeName}`
+            : `🏠 ${homeName} → 💼 ${workName}`;
+        const transitMain = brief?.transit ? `${brief.transit.duration} min` : 'Checking…';
+        const transitSub = brief?.transit
+            ? `${brief.transit.steps}${brief.transit.arrClock ? ` · Arr ${brief.transit.arrClock}` : ''}${brief.transit.fare ? ` · ${brief.transit.fare}` : ''}`
+            : 'Finding quickest live route…';
+        const bikeMain = brief?.bike ? `~${brief.bike.fastMins} min` : 'Checking…';
+        const bikeSub = brief?.bike
+            ? `${brief.bike.fastKm ? `${brief.bike.fastKm} km direct` : 'Direct route'}${brief.bike.modMins ? ` · ${brief.bike.modMins}m quiet` : ''}`
+            : 'Checking cargo bike route…';
+        const weatherNudge = this._bikeWeatherNudge();
+
         el.innerHTML = `
             <div class="commute-head">
-                <span class="commute-title">🚉 My commute</span>
-                <button class="commute-edit" id="commute-edit-work" aria-label="Change work location">✎</button>
+                <div class="commute-title-wrap">
+                    <span class="commute-greeting">${this.escapeHtml(this._commuteGreeting())} · Your commute</span>
+                    <span class="commute-title">${this.escapeHtml(routeTitle)}</span>
+                </div>
+                <div class="commute-head-actions">
+                    <button type="button" class="commute-swap-btn" id="commute-flip-dir" aria-label="Switch commute direction">⇄ ${dir === 'toHome' ? 'To work' : 'To home'}</button>
+                    <button type="button" class="commute-edit" id="commute-edit-work" aria-label="Change work location">✎</button>
+                </div>
             </div>
-            <div class="commute-btns">
-                <button class="commute-btn ${dir === 'toWork' ? 'primary' : ''}" data-dir="toWork">
-                    <span class="cb-route">🏠 ${this.escapeHtml(homeName)} <span class="cb-arrow">→</span> 💼 ${this.escapeHtml(workName)}</span>
-                    <span class="cb-go">Routes ›</span>
+            <div class="commute-verdict ${verdict.cls}">${this.escapeHtml(verdict.text)}</div>
+            <div class="commute-grid">
+                <button type="button" class="commute-tile primary" id="commute-open-transit">
+                    <span class="commute-tile-kicker"><span>🚆 Quickest transit</span><span>Routes ›</span></span>
+                    <span class="commute-tile-main">${this.escapeHtml(transitMain)}</span>
+                    <span class="commute-tile-sub">${this.escapeHtml(transitSub)}</span>
                 </button>
-                <button class="commute-btn ${dir === 'toHome' ? 'primary' : ''}" data-dir="toHome">
-                    <span class="cb-route">💼 ${this.escapeHtml(workName)} <span class="cb-arrow">→</span> 🏠 ${this.escapeHtml(homeName)}</span>
-                    <span class="cb-go">Routes ›</span>
+                <button type="button" class="commute-tile" id="commute-open-bike">
+                    <span class="commute-tile-kicker"><span>🚲 Cargo bike</span><span>Map ›</span></span>
+                    <span class="commute-tile-main">${this.escapeHtml(bikeMain)}</span>
+                    <span class="commute-tile-sub">${this.escapeHtml(bikeSub)}</span>
                 </button>
-            </div>`;
-        el.querySelectorAll('.commute-btn').forEach(b =>
-            b.addEventListener('click', () => this.planCommute(b.dataset.dir)));
-        const edit = document.getElementById('commute-edit-work');
-        if (edit) edit.addEventListener('click', () => this.setWorkLocation());
+            </div>
+            ${weatherNudge ? `<div class="commute-weather-nudge">${this.escapeHtml(weatherNudge)}</div>` : ''}`;
+
+        document.getElementById('commute-flip-dir')?.addEventListener('click', () => {
+            this._commuteDir = dir === 'toHome' ? 'toWork' : 'toHome';
+            this.renderCommuteCard();
+            this._fetchCommuteBriefing();
+        });
+        document.getElementById('commute-open-transit')?.addEventListener('click', () => this.planCommute(dir));
+        document.getElementById('commute-open-bike')?.addEventListener('click', () => this.planCommuteBike(dir));
+        document.getElementById('commute-edit-work')?.addEventListener('click', () => this.setWorkLocation());
     }
 
     async setWorkLocation() {
-        const input = prompt('Your work postcode or station (e.g. "EC2M 7PY" or "Liverpool Street"):');
+        const input = prompt('Your work postcode or station (e.g. "Canary Wharf" or "EC2M 7PY"):');
         if (!input || !input.trim()) return;
         try {
             const geo = await this.geocodePostcode(input.trim());
@@ -3097,8 +3398,34 @@ class PengeDash {
     }
 
     planCommute(dir) {
-        if (!this.workPlace) { this.setWorkLocation(); return; }
-        const home = this.home || CONFIG.LOCATION;
+        if (!this.workPlace) this.workPlace = this._defaultWorkPlace();
+        const home = this.home || (typeof CONFIG !== 'undefined' && CONFIG.LOCATION) || { label: 'Home (SE20)', lat: 51.405312, lon: -0.0566 };
+        if (this.journeyModes === 'cycle') {
+            this.journeyModes = null;
+            document.querySelectorAll('#journey-mode-row .pill').forEach(p => p.classList.toggle('active', p.dataset.mode === 'all'));
+            const bikeRow = document.getElementById('journey-bike-row');
+            if (bikeRow) bikeRow.hidden = true;
+            this._updateOptionsSummary();
+        }
+        if (dir === 'toHome') {
+            this.planJourney(this._placeShort(home.label || 'Home') || 'Home', { originPlace: this.workPlace, destPlace: home });
+        } else {
+            this.planJourney(this._placeShort(this.workPlace.label) || 'Work', { originPlace: home, destPlace: this.workPlace });
+        }
+    }
+
+    planCommuteBike(dir) {
+        if (!this.workPlace) this.workPlace = this._defaultWorkPlace();
+        const home = this.home || (typeof CONFIG !== 'undefined' && CONFIG.LOCATION) || { label: 'Home (SE20)', lat: 51.405312, lon: -0.0566 };
+        this.journeyModes = 'cycle';
+        this.bikeProficiency = 'Fast';
+        document.querySelectorAll('#journey-mode-row .pill').forEach(p => p.classList.toggle('active', p.dataset.mode === 'cycle'));
+        const bikeRow = document.getElementById('journey-bike-row');
+        if (bikeRow) {
+            bikeRow.hidden = false;
+            bikeRow.querySelectorAll('.bike-prof').forEach(b => b.classList.toggle('active', b.dataset.bikeProf === this.bikeProficiency));
+        }
+        this._updateOptionsSummary();
         if (dir === 'toHome') {
             this.planJourney(this._placeShort(home.label || 'Home') || 'Home', { originPlace: this.workPlace, destPlace: home });
         } else {
@@ -3337,7 +3664,7 @@ class PengeDash {
         const { icon, condition } = this.getWeatherFromCode(current.weather_code);
 
         // Store for smart journey insights
-        this.currentWeather = { temp, feelsLike, rainChance, condition, windSpeed, hourlyData: data.hourly };
+        this.currentWeather = { temp, feelsLike, rainChance, condition, windSpeed, icon, hourlyData: data.hourly };
 
         const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
         set('temp', `${temp}°`);
@@ -3347,6 +3674,7 @@ class PengeDash {
         set('rain-row', `Rain ${rainChance}%`);
         set('mini-weather', `${icon} ${temp}°`);
         this.updateClothingAdvice(feelsLike, rainChance, windSpeed);
+        this.renderCommuteCard?.();
     }
 
     displayMockWeather() {
@@ -3905,11 +4233,25 @@ class PengeDash {
         if (this.journeyStepFree) document.querySelector('#journey-pref-row .pill[data-stepfree]')?.classList.add('active');
 
         // Mode pills
+        const bikeRow = document.getElementById('journey-bike-row');
         document.querySelectorAll('#journey-mode-row .pill').forEach(pill => {
             pill.addEventListener('click', () => {
                 document.querySelectorAll('#journey-mode-row .pill').forEach(p => p.classList.remove('active'));
                 pill.classList.add('active');
                 this.journeyModes = pill.dataset.mode === 'all' ? null : pill.dataset.mode;
+                if (bikeRow) bikeRow.hidden = this.journeyModes !== 'cycle';
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        });
+        // Bike pace/comfort pills (Quietest / Balanced / Cargo-Direct)
+        document.querySelectorAll('#journey-bike-row .bike-prof').forEach(pill => {
+            pill.classList.toggle('active', pill.dataset.bikeProf === (this.bikeProficiency || 'Moderate'));
+            pill.addEventListener('click', () => {
+                document.querySelectorAll('#journey-bike-row .bike-prof').forEach(p => p.classList.remove('active'));
+                pill.classList.add('active');
+                this.bikeProficiency = pill.dataset.bikeProf || 'Moderate';
+                try { localStorage.setItem('pengedash-bike-prof', this.bikeProficiency); } catch (_) {}
                 this._updateOptionsSummary();
                 this._replanIfActive();
             });
@@ -4588,8 +4930,8 @@ class PengeDash {
             : JourneyGuidance.journeyDepartureClock(now, this.journeyTimeOffset);
         url += `${sep()}date=${clock.date}&time=${clock.time}&timeIs=${clock.timeIs}`;
         if (this.journeyModes) url += `${sep()}mode=${this.journeyModes}`;
-        // Bike routes: prefer quieter/safer roads (Easy proficiency avoids busy roads).
-        if (this.journeyModes === 'cycle') url += `${sep()}bikeProficiency=Easy`;
+        // Bike routes: honour the selected comfort/pace (Quiet=Easy, Balanced=Moderate, Cargo/Direct=Fast).
+        if (this.journeyModes === 'cycle') url += `${sep()}bikeProficiency=${this.bikeProficiency || 'Moderate'}`;
         url += `${sep()}journeyPreference=${this.journeyPref || 'leasttime'}`;
         if (this.journeyStepFree) url += `${sep()}accessibilityPreference=stepFreeToVehicle`;
         return url;

@@ -137,6 +137,11 @@
                         <button class="pill mode" data-mode="bus">Bus</button>
                         <button class="pill mode" data-mode="cycle">🚲 Bike</button>
                     </div>
+                    <div class="pill-row" id="journey-bike-row" hidden>
+                        <button type="button" class="pill bike-prof" data-bike-prof="Easy">🌿 Quietest</button>
+                        <button type="button" class="pill bike-prof active" data-bike-prof="Moderate">🚲 Balanced</button>
+                        <button type="button" class="pill bike-prof" data-bike-prof="Fast">⚡ Cargo / Direct</button>
+                    </div>
                     <div class="pill-row" id="journey-time-row">
                         <button class="pill time active" data-offset="0">Now</button>
                         <button class="pill time" data-offset="30">+30m</button>
@@ -161,6 +166,10 @@
                     </div>
                 </div>
 
+                <!-- Personal favourite-line disruption banner + Commute & Cargo Bike briefing -->
+                <div class="plan-fav-alert" id="plan-fav-alert"></div>
+                <div class="commute-card" id="commute-card"></div>
+
                 <!-- Route results -->
                 <div class="section-head">
                     <h3>Best routes now</h3>
@@ -184,8 +193,6 @@
                     <span class="lc-text"><strong>Live updates</strong><br><span class="muted">Real-time delays & disruptions</span></span>
                     <span class="lc-chevron">›</span>
                 </button>
-                <!-- Keep starting-point selection ahead of local departure boards. -->
-                <div class="commute-card" id="commute-card"></div>
                 <div class="live-now" id="live-now"></div>
             </section>
 
@@ -260,7 +267,11 @@
                     <h3>🚌 Buses near you</h3>
                     <span class="updated" id="buses-updated">--</span>
                 </div>
-                <p class="buses-hint">Sorted by the soonest bus you can actually catch. Tap one to see where it is.</p>
+                <div class="buses-view-toggle" role="group" aria-label="Buses view">
+                    <button type="button" id="buses-view-soonest" data-buses-view="soonest" aria-pressed="true">Soonest</button>
+                    <button type="button" id="buses-view-grouped" data-buses-view="by-stop" aria-pressed="false">By stop</button>
+                </div>
+                <p class="buses-hint" id="buses-hint">Sorted by the soonest bus you can actually catch. Tap one to see where it is.</p>
                 <div class="buses-list" id="buses-list"><div class="loading">Finding nearby buses…</div></div>
             </section>
 

@@ -75,3 +75,48 @@ test('_localLineIds derives closest lines from nearbyStations and falls back to 
     app.nearbyStations = [];
     assert.deepEqual([...app._localLineIds()], ['windrush', 'southern', 'tram']);
 });
+
+test('_groupNearbyBusesByStop groups arrivals by closest stop with stop letters', () => {
+    const App = loadAppClass();
+    const app = Object.create(App.prototype);
+    app.nearbyBusStops = [
+        { id: 'STOP_B', name: 'Anerley / The Mitre', indicator: 'B', towards: 'Peckham', distance: 240 },
+        { id: 'STOP_M', name: 'Anerley / The Mitre', indicator: 'M', towards: 'Croydon', distance: 120 }
+    ];
+    app.busStopData = {
+        STOP_B: [{ line: '197', lineId: '197', dest: 'Peckham', direction: 'inbound', mins: 8, due: Date.now() + 480000, vehicleId: 'V1' }],
+        STOP_M: [
+            { line: '356', lineId: '356', dest: 'Shirley', direction: 'outbound', mins: 2, due: Date.now() + 120000, vehicleId: 'V2' },
+            { line: '75', lineId: '75', dest: 'Croydon', direction: 'outbound', mins: 4, due: Date.now() + 240000, vehicleId: 'V3' }
+        ]
+    };
+    const groups = [...app._groupNearbyBusesByStop()];
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].indicator, 'M');
+    assert.equal(groups[0].rows.length, 2);
+    assert.equal(groups[1].indicator, 'B');
+    assert.equal(groups[1].rows.length, 1);
+});
+
+test('personal commute defaults work to Canary Wharf and adapts weather/bike proficiency', () => {
+    const App = loadAppClass();
+    const app = Object.create(App.prototype);
+    const def = app._defaultWorkPlace();
+    assert.match(def.label, /Canary Wharf/);
+    assert.equal(def.postcode, 'E14 5AB');
+    assert.equal(app._commuteGreeting(9), 'Good morning');
+    assert.equal(app._commuteGreeting(15), 'Good afternoon');
+    assert.equal(app._commuteGreeting(21), 'Good evening');
+    app.currentWeather = { temp: 11, rainChance: 70, windSpeed: 8, icon: '🌧️' };
+    assert.match(app._bikeWeatherNudge(), /Rain 70%/);
+    app.currentWeather = { temp: 14, rainChance: 10, windSpeed: 6, icon: '🌤️' };
+    assert.match(app._bikeWeatherNudge(), /Dry & calm/);
+});
+
+test('index.html exposes Buses grouping toggle, bike pace pills, and plan favourite-line alert bar', () => {
+    const html = read('index.html');
+    assert.match(html, /id="buses-view-soonest"/);
+    assert.match(html, /id="buses-view-grouped"/);
+    assert.match(html, /id="journey-bike-row"/);
+    assert.match(html, /id="plan-fav-alert"/);
+});
