@@ -109,20 +109,23 @@
         return backupBoard(await entry.result, station, now);
     }
 
-    async function loadRailBoard(station, { fetcher = fetch, railBase, backupBase, now = Date.now() } = {}) {
+    async function loadRailBoard(station, { fetcher = fetch, railBase, backupBase, requireDirect = false, now = Date.now() } = {}) {
         const crs = /^[A-Z]{3}$/.test(station.crs || '') ? station.crs : '';
         try {
             const query = crs ? new URLSearchParams({ crs })
                 : Number.isFinite(Number(station.lat)) && Number.isFinite(Number(station.lon)) && station.lat != null && station.lon != null
                     ? new URLSearchParams({ lat: station.lat, lon: station.lon }) : null;
             if (!query) throw new Error('Missing rail station');
+            if (requireDirect) query.set('direct', '1');
             const data = await json(fetcher, `${railBase}/api/board?${query}`);
             if (!data || data.error || !Array.isArray(data.departures) || data.warming === true) throw new Error('Rail source unavailable');
+            if (requireDirect && (data.source !== 'darwin' || !/^[A-Z]{3}$/.test(data.station?.crs || ''))) throw new Error('Direct Darwin unavailable');
             if (crs && data.station && data.station.crs !== crs) throw new Error('Wrong rail station');
             const at = Date.parse(data.source === 'huxley' ? data.timestamp : data.lastUpdate);
             if (!recent(at, now)) throw new Error('Rail source stale');
-            return { at: Math.min(at, now), provider: null, station: data.station, departures: data.departures };
-        } catch (_) {
+            return { at: Math.min(at, now), provider: null, source: data.source, station: data.station, departures: data.departures };
+        } catch (error) {
+            if (requireDirect) throw error;
             return loadBackup({ crs, name: station.name }, { fetcher, backupBase, now });
         }
     }

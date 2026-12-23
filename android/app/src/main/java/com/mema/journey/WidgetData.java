@@ -114,8 +114,11 @@ final class WidgetData {
         throw new IllegalArgumentException("No verified line status");
     }
     static String departuresText(JSONArray rows, Set<String> allowedStops, long now) {
+        return departuresText(rows, allowedStops, now, false);
+    }
+    static String departuresText(JSONArray rows, Set<String> allowedStops, long now, boolean direct) {
         List<Departure> departures = departures(rows, allowedStops, now);
-        if (departures.isEmpty()) return "No current TfL predictions. Open Journey for National Rail or other options.";
+        if (departures.isEmpty()) return direct ? "No verified upcoming Darwin predictions." : "No current TfL predictions. Open Journey for National Rail or other options.";
         List<String> lines = new ArrayList<>();
         for (Departure d : departures) lines.add(clock(d.at) + "  " + d.line + " > " + d.destination + (d.platform.isEmpty() ? "" : " (" + d.platform + ")"));
         return String.join("\n", lines);

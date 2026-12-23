@@ -85,16 +85,19 @@ final class WidgetRenderer {
             List<WidgetData.Departure> departures=rows==null ? java.util.Collections.emptyList() : WidgetData.allDepartures(rows,allowed,now);
             WidgetData.Departure next=fresh && !departures.isEmpty() ? departures.get(0) : null;
             boolean bus=next!=null && next.mode().equals("bus");
-            text(v,R.id.next_badge,next==null ? "TfL" : next.line());
+            String provider=snapshot.optString("source","");
+            boolean direct=provider.equals("Darwin");
+            text(v,R.id.next_badge,direct ? "Darwin" : next==null ? (provider.isEmpty() ? "Departures" : provider) : next.line());
             v.setImageViewResource(R.id.next_mode,next==null ? R.drawable.ic_pin : bus ? R.drawable.ic_bus : !next.mode().isEmpty() || WidgetData.line(next.lineId())!=null ? R.drawable.ic_train : R.drawable.ic_pin);
-            text(v,R.id.compact_subtitle,next!=null ? next.destination() : !configured ? "Choose a stop" : fresh ? "No TfL predictions" : "Tap refresh");
+            text(v,R.id.compact_subtitle,next!=null ? next.destination() : !configured ? "Choose a stop" : fresh ? "No verified predictions" : "Tap refresh");
             countdown(v,next==null ? 0 : next.at(),now,next!=null,"Check",tiny ? (scale>1.2f ? 22 : 26) : scale>1.2f ? 30 : 38);
             List<String> following=new ArrayList<>();
             if(next!=null) for(int i=1;i<departures.size() && following.size()<2;i++) {
                 WidgetData.Departure d=departures.get(i);
                 if(d.line().equals(next.line()) && d.destination().equals(next.destination())) following.add(Integer.toString(WidgetData.minutes(d.at()-now)));
             }
-            text(v,R.id.compact_extra,next==null ? "TfL only / not all rail" : following.isEmpty() ? "min:sec to departure" : "Then "+String.join(" / ",following)+" min at check");
+            text(v,R.id.compact_extra,next==null ? provider.equals("TfL only") ? "National Rail unavailable" : "No live estimate"
+                    : following.isEmpty() ? (direct ? "National Rail forecast" : provider.equals("TfL only") ? "TfL only" : "min:sec to departure") : "Then "+String.join(" / ",following)+" min at check");
             v.setContentDescription(R.id.compact_root,"Next up at "+stationName(origin)+". "+(next==null ? "No current verified prediction." : next.line()+" to "+next.destination()+", expected "+WidgetData.clock(next.at())+" London. Countdown is based on the dated prediction, not a new live check.")+" "+stamp(snapshot,error,now)+". Tap to open Journey; refresh button checks the provider.");
             if(tiny || scale>1.2f) {
                 v.setViewPadding(R.id.compact_body,dp(c,7),dp(c,5),dp(c,7),dp(c,4));

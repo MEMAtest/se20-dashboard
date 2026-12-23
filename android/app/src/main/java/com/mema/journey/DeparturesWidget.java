@@ -70,9 +70,11 @@ public class DeparturesWidget extends AppWidgetProvider {
                 ? "Snapshot " + WidgetData.checked(checked) + " London - refresh before travel"
                 : "No verified update yet - tap Refresh";
         if (!error.isEmpty()) checkedText = (error.equals("RATE_LIMITED") ? "TfL rate limit" : "Update unavailable") + ". " + checkedText;
-        v.setTextViewText(R.id.widget_departures, rows == null ? "Tap Refresh to check TfL departures." : WidgetData.departuresText(rows, allowed, now));
+        boolean direct = "Darwin".equals(snapshot.optString("source"));
+        v.setTextViewText(R.id.widget_departures, rows == null || !WidgetData.fresh(snapshot, now) ? "Tap Refresh to check departures."
+                : WidgetData.departuresText(rows, allowed, now, direct));
         v.setTextViewText(R.id.widget_checked, checkedText);
-        v.setTextViewText(R.id.widget_alert, snapshot.optString("alert", "TfL only; National Rail coverage is limited"));
+        v.setTextViewText(R.id.widget_alert, snapshot.optString("alert", "No verified departure source yet"));
         v.setTextViewText(R.id.widget_route, destination == null ? "Open Journey" : "To " + destination.name);
         PendingIntent open = activity(c, id, MainActivity.class);
         v.setOnClickPendingIntent(R.id.widget_station, open); v.setOnClickPendingIntent(R.id.widget_route, open);
