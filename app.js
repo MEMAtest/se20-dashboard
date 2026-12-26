@@ -4610,9 +4610,10 @@ class PengeDash {
             }
         });
 
-        // Close suggestions only on taps/clicks outside the route input box
-        // (avoids the 200ms blur race that swallowed mobile taps).
-        document.addEventListener('pointerdown', (e) => {
+        // Close suggestions on clicks outside the route input box (using click rather
+        // than pointerdown so collapsing the dropdown never shifts Find routes or
+        // quick chips out from under a finger before the tap completes).
+        document.addEventListener('click', (e) => {
             if (!e.target?.closest?.('.route-input-fields')) {
                 this.hideAutocomplete();
             }
