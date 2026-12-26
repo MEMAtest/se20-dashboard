@@ -3320,6 +3320,88 @@ class PengeDash {
         return `${icon} ${w.temp}°C · Dry & calm — great ride or walk weather`;
     }
 
+    _londonFareWindow(now = Date.now()) {
+        const d = new Date(now);
+        const parts = {};
+        try {
+            new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Europe/London', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
+            }).formatToParts(d).forEach(p => { parts[p.type] = p.value; });
+        } catch (_) {
+            return { isPeak: false, label: 'Off-peak', waitForOffPeakMins: 0, nextOffPeakClock: null };
+        }
+        const day = parts.weekday || '';
+        const isWeekend = day === 'Sat' || day === 'Sun';
+        const hour = parseInt(parts.hour || '0', 10) % 24;
+        const minute = parseInt(parts.minute || '0', 10);
+        const mins = hour * 60 + minute;
+        if (isWeekend) return { isPeak: false, label: 'Off-peak', waitForOffPeakMins: 0, nextOffPeakClock: null };
+        const amPeak = mins >= 390 && mins < 570;   // 06:30–09:30
+        const pmPeak = mins >= 960 && mins < 1140;  // 16:00–19:00
+        if (amPeak) {
+            const left = 570 - mins;
+            return { isPeak: true, label: 'Peak', waitForOffPeakMins: left <= 20 ? left : 0, nextOffPeakClock: '09:30' };
+        }
+        if (pmPeak) {
+            const left = 1140 - mins;
+            return { isPeak: true, label: 'Peak', waitForOffPeakMins: left <= 20 ? left : 0, nextOffPeakClock: '19:00' };
+        }
+        return { isPeak: false, label: 'Off-peak', waitForOffPeakMins: 0, nextOffPeakClock: null };
+    }
+
+    async _fetchCargoBikeRoute(from, to, profile = 'trekking') {
+        if (typeof fetch !== 'function') return null;
+        const fLat = +from?.lat, fLon = +from?.lon, tLat = +to?.lat, tLon = +to?.lon;
+        if (![fLat, fLon, tLat, tLon].every(Number.isFinite)) return null;
+        const safeProf = ['trekking', 'safety', 'fastbike-lowtraffic', 'fastbike'].includes(profile) ? profile : 'trekking';
+        const base = `https://brouter.de/brouter?lonlats=${fLon.toFixed(5)},${fLat.toFixed(5)}|${tLon.toFixed(5)},${tLat.toFixed(5)}&profile=${safeProf}&alternativeidx=0`;
+        try {
+            const res = await fetch(`${base}&format=geojson`, { signal: AbortSignal.timeout(7000) });
+            if (!res.ok) return null;
+            const geo = await res.json();
+            const feat = geo?.features?.[0];
+            const props = feat?.properties || {};
+            const coords = feat?.geometry?.coordinates || [];
+            if (!coords.length) return null;
+            const distM = Number(props['track-length']) || 0;
+            const secs = Number(props['total-time']) || 0;
+            const ascendM = Math.round(Number(props['filtered ascend']) || 0);
+            const duration = Math.max(1, Math.round(secs / 60));
+            const km = (distM / 1000).toFixed(1);
+            const now = Date.now();
+            const startIso = new Date(now + 60_000).toISOString();
+            const endIso = new Date(now + (duration + 1) * 60_000).toISOString();
+            const leafletPoints = coords.map(c => [c[1], c[0]]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+            const gpxUrl = `${base}&format=gpx`;
+            const gmapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${fLat.toFixed(5)},${fLon.toFixed(5)}&destination=${tLat.toFixed(5)},${tLon.toFixed(5)}&travelmode=bicycling`;
+            const profileLabel = safeProf === 'safety' ? 'Quiet & safe' : safeProf === 'fastbike-lowtraffic' ? 'Direct low-traffic' : 'Low-hill cargo';
+            return {
+                startDateTime: startIso,
+                arrivalDateTime: endIso,
+                duration,
+                isCargoBike: true,
+                cargoMeta: { km, distM: Math.round(distM), ascendM, profile: safeProf, profileLabel, gpxUrl, gmapsUrl },
+                legs: [{
+                    mode: { id: 'cycle', name: 'Cargo Bike' },
+                    duration,
+                    distance: Math.round(distM),
+                    departureTime: startIso,
+                    arrivalTime: endIso,
+                    departurePoint: { commonName: from.label || 'Start', lat: fLat, lon: fLon },
+                    arrivalPoint: { commonName: to.label || 'Destination', lat: tLat, lon: tLon },
+                    routeOptions: [{ name: `Cargo bike (${profileLabel})` }],
+                    instruction: {
+                        summary: `Cycle ${km} km via ${profileLabel.toLowerCase()} route (↑ ${ascendM}m climb, avoids tight barriers & steep hills)`,
+                        detailed: `BRouter ${safeProf} profile: ${km} km · ↑ ${ascendM} m total climb`
+                    },
+                    path: { lineString: JSON.stringify(leafletPoints) }
+                }]
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
     async _fetchCommuteBriefing(force = false) {
         if (!this.workPlace || typeof fetch !== 'function') return;
         const dir = this._commuteDir || this._commuteDefaultDir();
@@ -3336,14 +3418,13 @@ class PengeDash {
         const auth = this._tflAuth('&');
         const base = `https://api.tfl.gov.uk/Journey/JourneyResults/${from.lat},${from.lon}/to/${to.lat},${to.lon}`;
         try {
-            const [transitRes, bikeFastRes, bikeModRes] = await Promise.all([
+            const [transitRes, cargoJourney, bikeFastRes] = await Promise.all([
                 fetch(`${base}?mode=tube,overground,dlr,elizabeth-line,national-rail,bus,walking&journeyPreference=LeastTime${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null),
-                fetch(`${base}?mode=cycle&bikeProficiency=Fast${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null),
-                fetch(`${base}?mode=cycle&bikeProficiency=Moderate${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null)
+                this._fetchCargoBikeRoute(from, to, 'trekking'),
+                fetch(`${base}?mode=cycle&bikeProficiency=Fast${auth}`, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null)
             ]);
             const bestTransit = (transitRes?.journeys || []).slice().sort((a, b) => (a.duration || 999) - (b.duration || 999))[0] || null;
             const fastBike = bikeFastRes?.journeys?.[0] || null;
-            const modBike = bikeModRes?.journeys?.[0] || null;
             const transitLines = [];
             (bestTransit?.legs || []).forEach(l => {
                 const lid = l.routeOptions?.[0]?.lineIdentifier?.id;
@@ -3359,11 +3440,18 @@ class PengeDash {
             this._commuteBriefCache[key] = {
                 at: Date.now(),
                 transit: bestTransit ? { duration: bestTransit.duration, steps: transitSteps, arrClock, fare, lineIds: transitLines } : null,
-                bike: fastBike ? {
+                bike: cargoJourney ? {
+                    fastMins: cargoJourney.duration,
+                    fastKm: cargoJourney.cargoMeta.km,
+                    ascendM: cargoJourney.cargoMeta.ascendM,
+                    source: 'BRouter',
+                    journey: cargoJourney
+                } : (fastBike ? {
                     fastMins: fastBike.duration,
                     fastKm: fastBike.legs?.[0]?.distance ? (fastBike.legs[0].distance / 1000).toFixed(1) : null,
-                    modMins: modBike?.duration || null
-                } : null
+                    ascendM: null,
+                    source: 'TfL'
+                } : null)
             };
         } finally {
             if (this._commuteFetchingKey === key) this._commuteFetchingKey = null;
@@ -3386,18 +3474,21 @@ class PengeDash {
         if (!brief && !this._commuteFetchingKey) this._fetchCommuteBriefing();
 
         const verdict = this._commuteVerdict(brief?.transit?.lineIds || []);
+        const fareWin = this._londonFareWindow();
         const routeTitle = dir === 'toHome'
             ? `💼 ${workName} → 🏠 ${homeName}`
             : `🏠 ${homeName} → 💼 ${workName}`;
         const transitMain = brief?.transit ? `${brief.transit.duration} min` : 'Checking…';
         const transitSub = brief?.transit
-            ? `${brief.transit.steps}${brief.transit.arrClock ? ` · Arr ${brief.transit.arrClock}` : ''}${brief.transit.fare ? ` · ${brief.transit.fare}` : ''}`
+            ? `${brief.transit.steps}${brief.transit.arrClock ? ` · Arr ${brief.transit.arrClock}` : ''}${brief.transit.fare ? ` · ${brief.transit.fare} (${fareWin.label})` : ''}`
             : 'Finding quickest live route…';
         const bikeMain = brief?.bike ? `~${brief.bike.fastMins} min` : 'Checking…';
         const bikeSub = brief?.bike
-            ? `${brief.bike.fastKm ? `${brief.bike.fastKm} km direct` : 'Direct route'}${brief.bike.modMins ? ` · ${brief.bike.modMins}m quiet` : ''}`
+            ? `${brief.bike.fastKm ? `${brief.bike.fastKm} km` : 'Low-hill route'}${brief.bike.ascendM != null ? ` · ↑ ${brief.bike.ascendM}m climb` : ''}${brief.bike.source === 'BRouter' ? ' · flattest' : ''}`
             : 'Checking cargo bike route…';
         const weatherNudge = this._bikeWeatherNudge();
+        const offPeakTip = fareWin.waitForOffPeakMins
+            ? `<div class="commute-fare-tip">💡 Wait ${fareWin.waitForOffPeakMins} min (${fareWin.nextOffPeakClock}) for off-peak contactless fare</div>` : '';
 
         el.innerHTML = `
             <div class="commute-head">
@@ -3418,11 +3509,12 @@ class PengeDash {
                     <span class="commute-tile-sub">${this.escapeHtml(transitSub)}</span>
                 </button>
                 <button type="button" class="commute-tile" id="commute-open-bike">
-                    <span class="commute-tile-kicker"><span>🚲 Cargo bike</span><span>Map ›</span></span>
+                    <span class="commute-tile-kicker"><span>🚲 Cargo bike</span><span>GPX · Map ›</span></span>
                     <span class="commute-tile-main">${this.escapeHtml(bikeMain)}</span>
                     <span class="commute-tile-sub">${this.escapeHtml(bikeSub)}</span>
                 </button>
             </div>
+            ${offPeakTip}
             ${weatherNudge ? `<div class="commute-weather-nudge">${this.escapeHtml(weatherNudge)}</div>` : ''}`;
 
         document.getElementById('commute-flip-dir')?.addEventListener('click', () => {
@@ -5179,6 +5271,21 @@ class PengeDash {
                 const arrival = JourneyGuidance.tflJourneyInstant(j?.arrivalDateTime);
                 return Number.isFinite(departure) && departure >= Date.now() - 1000 && Number.isFinite(arrival) && arrival > departure;
             });
+            // In Bike mode, augment TfL cycle results with a dedicated low-hill, barrier-aware
+            // BRouter cargo-bike route (with real elevation gain + GPX/Google Maps export).
+            if (this.journeyModes === 'cycle') {
+                const firstLeg = data.journeys?.[0]?.legs?.[0];
+                const lastLeg = data.journeys?.[0]?.legs?.at(-1);
+                const fromPt = opts.originPlace?.lat != null ? opts.originPlace
+                    : (firstLeg?.departurePoint?.lat != null ? { label: firstLeg.departurePoint.commonName, lat: firstLeg.departurePoint.lat, lon: firstLeg.departurePoint.lon } : null);
+                const toPt = opts.destPlace?.lat != null ? opts.destPlace
+                    : (lastLeg?.arrivalPoint?.lat != null ? { label: lastLeg.arrivalPoint.commonName || destination, lat: lastLeg.arrivalPoint.lat, lon: lastLeg.arrivalPoint.lon } : null);
+                if (fromPt && toPt) {
+                    const bProf = this.bikeProficiency === 'Easy' ? 'safety' : this.bikeProficiency === 'Fast' ? 'fastbike-lowtraffic' : 'trekking';
+                    const cargo = await this._fetchCargoBikeRoute(fromPt, toPt, bProf);
+                    if (cargo) data.journeys = [cargo, ...(data.journeys || [])];
+                }
+            }
             if (data.journeys && data.journeys.length > 0) {
                 this.displayRouteOptions(data.journeys, destination);
                 updateTime.textContent = this.getTimeAgo(new Date());
@@ -5242,7 +5349,10 @@ class PengeDash {
         const idxFast = durations.indexOf(Math.min(...durations));
         const idxCheap = Math.min(...fares) < Infinity ? fares.indexOf(Math.min(...fares)) : -1;
         const idxLeast = walks.indexOf(Math.min(...walks));
-        const tagFor = (i) => i === idxFast ? { cls: 'tag-best', label: 'Fastest' }
+        const validFares = fares.filter(f => Number.isFinite(f));
+        const maxFare = validFares.length > 1 ? Math.max(...validFares) : 0;
+        const tagFor = (i) => journeys[i]?.isCargoBike ? { cls: 'tag-best', label: '🚲 Cargo bike · low-hill' }
+            : i === idxFast ? { cls: 'tag-best', label: 'Fastest' }
             : i === idxCheap ? { cls: 'tag-cheapest', label: 'Cheapest' }
             : i === idxLeast ? { cls: 'tag-least', label: 'Least walking' } : null;
 
@@ -5259,8 +5369,21 @@ class PengeDash {
             // with the Details screen.
             const arrStr = new Date(journey.arrivalDateTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
             const status = this.routeStatus(journey);
-            const fare = (journey.fare && journey.fare.totalCost != null) ? `£${(journey.fare.totalCost / 100).toFixed(2)}` : '—';
+            const fareCost = (journey.fare && journey.fare.totalCost != null) ? journey.fare.totalCost : null;
+            const fare = fareCost != null ? `£${(fareCost / 100).toFixed(2)}` : (journey.isCargoBike ? 'Free' : '—');
+            const fareWin = fareCost != null ? this._londonFareWindow(dep.getTime()) : null;
+            const fareWinPill = fareWin
+                ? `<span class="fare-pill ${fareWin.isPeak ? 'peak' : 'offpeak'}">${fareWin.label}</span>` : '';
+            const savingsPence = (fareCost != null && maxFare > fareCost && (maxFare - fareCost) >= 50) ? (maxFare - fareCost) : 0;
+            const savingsPill = savingsPence
+                ? `<span class="fare-save-pill">Saves £${(savingsPence / 100).toFixed(2)}</span>` : '';
             const walkTotal = walks[index];
+            const cargoBar = journey.cargoMeta
+                ? `<div class="cargo-meta-bar">
+                    <span class="cargo-pill">📏 ${this.escapeHtml(journey.cargoMeta.km)} km</span>
+                    <span class="cargo-pill">⛰️ ↑ ${journey.cargoMeta.ascendM}m climb</span>
+                    <span class="cargo-pill">${this.escapeHtml(journey.cargoMeta.profileLabel)}</span>
+                </div>` : '';
             // Where you board the first train + a live platform slot (filled async).
             const board = this._boardingLeg(journey);
             const busLineHint = board && board.busStop
@@ -5284,6 +5407,7 @@ class PengeDash {
                         ${status.label ? `<span class="route-status ${status.cls}">${status.label}</span>` : ''}
                     </div>
                     <div class="route-modes">${this.buildModeStrip(journey, board, usualPlat)}</div>
+                    ${cargoBar}
                     ${boardLine}
                     <div class="route-meta">Leave ${leaveMins > 90
                         // Far ahead (e.g. planning tonight for the morning): a clock time,
@@ -5291,8 +5415,8 @@ class PengeDash {
                         ? `<b class="route-leave-mins" data-sched-due="${dep.getTime()}">at ${depStr}${dep.toDateString() !== new Date().toDateString() ? ' tomorrow' : ''}</b>`
                         : `<b class="route-leave-mins" data-due="${dep.getTime()}" data-sched-due="${dep.getTime()}" data-zero="now" data-prefix="in ">${leaveMins <= 0 ? 'now' : 'in ' + leaveMins + ' min'}</b>`} <span class="route-leave-tag sched" data-role="route-leave-tag">sched</span> · <span class="route-dep-time">${depStr}</span>–${arrStr}</div>
                     <div class="route-foot">
-                        <span class="route-foot-item">💷 ${fare}</span>
-                        <span class="route-foot-item">🚶 ${walkTotal} min</span>
+                        <span class="route-foot-item">💷 ${fare}${fareWinPill}${savingsPill}</span>
+                        <span class="route-foot-item">${journey.cargoMeta ? `🚲 ${this.escapeHtml(journey.cargoMeta.km)} km` : `🚶 ${walkTotal} min`}</span>
                         <span class="route-foot-item">›  Details</span>
                     </div>
                 </div>`;
@@ -5746,14 +5870,27 @@ class PengeDash {
         const steps = this._renderGuidedJourney(guidance, destination);
 
         const insights = [];
+        const detailFareWin = Number.isFinite(overview.departure) ? this._londonFareWindow(overview.departure) : this._londonFareWindow();
+        if (detailFareWin.waitForOffPeakMins && !journey.isCargoBike) {
+            insights.push(`<div class="jd-insight" style="background:var(--amber-soft);color:var(--amber)">💡 <span class="jd-i-body"><b>Off-peak starts in ${detailFareWin.waitForOffPeakMins} min (${detailFareWin.nextOffPeakClock})</b> — waiting may drop your contactless fare.</span></div>`);
+        }
         if (status.cls !== 'ok') insights.push(`<div class="jd-insight" style="background:var(--amber-soft);color:var(--amber)">⚠️ <span class="jd-i-body"><b>${status.label}</b> on part of this route.</span></div>`);
         if (this.currentWeather && this.currentWeather.rainChance >= 50 && walkTotal >= 3) {
             insights.push(`<div class="jd-insight info">🌧️ <span class="jd-i-body"><b>Rain likely</b> — ${this.currentWeather.rainChance}% chance, allow extra time walking.</span></div>`);
         }
+        const firstLeg = legs[0], lastLeg = legs.at(-1);
+        const isBikeRoute = !!journey.isCargoBike || legs.some(l => l.mode?.id === 'cycle');
+        const gmapsBikeUrl = journey.cargoMeta?.gmapsUrl || (isBikeRoute && firstLeg?.departurePoint?.lat && lastLeg?.arrivalPoint?.lat
+            ? `https://www.google.com/maps/dir/?api=1&origin=${firstLeg.departurePoint.lat},${firstLeg.departurePoint.lon}&destination=${lastLeg.arrivalPoint.lat},${lastLeg.arrivalPoint.lon}&travelmode=bicycling` : '');
+        const cargoExportHtml = isBikeRoute
+            ? `<div class="cargo-export-row">
+                ${journey.cargoMeta?.gpxUrl ? `<a class="cargo-export-btn primary" href="${this.escapeAttr(journey.cargoMeta.gpxUrl)}" download="journey-cargo-bike.gpx" rel="noopener">⬇ Download GPX (Beeline / Komoot)</a>` : ''}
+                ${gmapsBikeUrl ? `<a class="cargo-export-btn" href="${this.escapeAttr(gmapsBikeUrl)}" target="_blank" rel="noopener noreferrer">↗ Google Maps (Bike)</a>` : ''}
+            </div>` : '';
 
         content.innerHTML = `
             <div class="jd-summary">
-                <div class="jd-eyebrow">YOUR ROUTE <span>Planned itinerary</span></div>
+                <div class="jd-eyebrow">YOUR ROUTE <span>${journey.isCargoBike ? 'Cargo bike · low-hill (BRouter)' : 'Planned itinerary'}</span></div>
                 <div class="jd-route">
                     <span class="jd-od">${this.escapeHtml(fromLabel)} → ${this.escapeHtml(destination)}</span>
                     ${status.label ? `<span class="route-status ${status.cls}">${this.escapeHtml(status.label)}</span>` : ''}
@@ -5761,12 +5898,13 @@ class PengeDash {
                 <div class="jd-big">
                     <span class="jd-total">${overview.duration ?? '—'}<span class="u"> min</span></span>
                     <span class="jd-arrive">Planned arrival<b>${arrStr}</b></span>
-                    <span class="jd-arrive">Walk distance<b>${distance}</b></span>
+                    <span class="jd-arrive">${journey.cargoMeta ? 'Ride & climb' : 'Walk distance'}<b>${journey.cargoMeta ? `${this.escapeHtml(journey.cargoMeta.km)} km · ↑ ${journey.cargoMeta.ascendM}m` : distance}</b></span>
                 </div>
                 <div class="jd-foot">
                     <span>${travelDate} · ${londonTime(overview.departure)} London time</span>
-                    <span>Fare ${fare}</span><span>${walkTotal === null ? 'Walking time unavailable' : `${walkTotal} min walk`}</span><span>${serviceCount} service${serviceCount === 1 ? '' : 's'}</span>
+                    <span>Fare ${journey.isCargoBike ? 'Free' : `${fare} (${detailFareWin.label})`}</span><span>${walkTotal === null ? 'Walking time unavailable' : `${walkTotal} min walk`}</span><span>${serviceCount} service${serviceCount === 1 ? '' : 's'}</span>
                 </div>
+                ${cargoExportHtml}
             </div>
             ${insights.join('')}
             <div class="jd-view-switch" aria-label="Journey view">
@@ -5836,14 +5974,15 @@ class PengeDash {
         const points = legs.flatMap(l => l.points);
         if (!points.length) { status.textContent = 'No usable map geometry was supplied. Follow the Journey tab and station signs.'; return; }
         const map = this._detailMap = L.map('jd-map', { scrollWheelZoom: false });
-        this._createMapTileLayer(map, () => { if (this._detailMap === map) status.textContent = 'Some map tiles could not load. Route steps remain available in Journey.'; });
+        const useBikeTiles = !!journey.isCargoBike || (journey.legs || []).some(l => l.mode?.id === 'cycle');
+        this._createMapTileLayer(map, () => { if (this._detailMap === map) status.textContent = 'Some map tiles could not load. Route steps remain available in Journey.'; }, useBikeTiles ? 'bike' : 'transit');
         const bounds = L.latLngBounds(points).pad(0.12);
         const fit = () => { map.invalidateSize(); map.fitBounds(bounds, { maxZoom: 16 }); };
         this._detailMapFit = fit;
         let stop = 0;
         legs.forEach((leg, index) => {
             if (!leg.points.length) return;
-            L.polyline(leg.points, { color: leg.mode === 'walking' ? '#638071' : '#1261ed', weight: 5, opacity: .9,
+            L.polyline(leg.points, { color: leg.mode === 'cycle' ? '#059669' : leg.mode === 'walking' ? '#638071' : '#1261ed', weight: 5, opacity: .92,
                 dashArray: leg.mode === 'walking' || leg.approximate ? '6 8' : null }).addTo(map);
             if (!index) {
                 L.marker(leg.points[0], { icon: L.divIcon({ className: 'journey-map-pin start', html: '1', iconSize: [28, 28], iconAnchor: [14, 14] }) })
@@ -6994,6 +7133,7 @@ class PengeDash {
         this.map = L.map(el, { zoomControl: true, attributionControl: true }).setView(center, 14);
         this._nearbyTileLayer = this._createMapTileLayer(this.map, null, this._nearbyMapStyle);
         this.radiusLayer = L.layerGroup().addTo(this.map);
+        this.walkLayer = L.layerGroup().addTo(this.map);
         this.markersLayer = L.layerGroup().addTo(this.map);
         this.userLayer = L.layerGroup().addTo(this.map);
         this.routeLayer = L.layerGroup().addTo(this.map);
@@ -7068,10 +7208,56 @@ class PengeDash {
             ${depRows ? `<div class="cm-tt-deps">${depRows}</div>` : ''}`;
     }
 
+    async _drawNearbyWalkPath(item) {
+        if (!this.map || !this.walkLayer || typeof L === 'undefined' || !this.home) return;
+        const fromLat = +this.home.lat, fromLon = +this.home.lon, toLat = +item.lat, toLon = +item.lon;
+        if (![fromLat, fromLon, toLat, toLon].every(Number.isFinite)) return;
+        this.walkLayer.clearLayers();
+        // Instant dashed guide line while street walking path resolves
+        L.polyline([[fromLat, fromLon], [toLat, toLon]], {
+            color: '#2563eb', weight: 3.5, opacity: 0.65, dashArray: '6 8'
+        }).addTo(this.walkLayer);
+
+        this._walkPathCache = this._walkPathCache || new Map();
+        const key = `${fromLat.toFixed(4)},${fromLon.toFixed(4)}->${toLat.toFixed(4)},${toLon.toFixed(4)}`;
+        const stopId = item.id;
+        try {
+            let walkInfo = this._walkPathCache.get(key);
+            if (!walkInfo && typeof fetch === 'function') {
+                const auth = this._tflAuth('&');
+                const res = await fetch(`https://api.tfl.gov.uk/Journey/JourneyResults/${fromLat},${fromLon}/to/${toLat},${toLon}?mode=walking${auth}`, { signal: AbortSignal.timeout(6000) });
+                if (res.ok) {
+                    const data = await res.json();
+                    const j = data?.journeys?.[0];
+                    const leg = j?.legs?.[0];
+                    let pts = [];
+                    if (leg?.path?.lineString) {
+                        const parsed = JSON.parse(leg.path.lineString);
+                        if (Array.isArray(parsed)) pts = parsed.filter(p => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1]));
+                    }
+                    if (pts.length >= 2) {
+                        walkInfo = { pts, mins: j.duration, distM: Math.round(leg.distance || 0) };
+                        this._walkPathCache.set(key, walkInfo);
+                    }
+                }
+            }
+            if (!walkInfo || this._peekStopId !== stopId) return;
+            this.walkLayer.clearLayers();
+            L.polyline(walkInfo.pts, { color: '#2563eb', weight: 4.5, opacity: 0.9, dashArray: '8 7' }).addTo(this.walkLayer);
+            const distEl = document.querySelector('#nearby-map-peek .nmp-dist');
+            if (distEl && walkInfo.mins) {
+                const fromWho = this.home?.isCurrentLocation ? 'from you' : 'from Home';
+                const dTxt = walkInfo.distM ? this._formatDistance(walkInfo.distM) : this._formatDistance(item.distMeters);
+                distEl.textContent = `🚶 ${walkInfo.mins} min street walk · ${dTxt} ${fromWho}`;
+            }
+        } catch (_) { /* keep dashed guide line */ }
+    }
+
     _showNearbyMapPeek(item) {
         const box = document.getElementById('nearby-map-peek');
         if (!box || !item) return;
         this._peekStopId = item.id;
+        this._drawNearbyWalkPath(item);
         const accentMap = { overground: '#f97316', tube: '#dc241f', elizabeth: '#7c3aed', dlr: '#06b6d4', tram: '#10b981', bus: '#dc2626', rail: '#2563eb' };
         box.style.setProperty('--peek-accent', accentMap[item.mode] || '#2563eb');
         const stopBadge = item.isBus && item.indicator
@@ -7104,6 +7290,7 @@ class PengeDash {
             </footer>`;
         document.getElementById('nmp-close')?.addEventListener('click', () => {
             this._peekStopId = null;
+            this.walkLayer?.clearLayers();
             box.hidden = true;
             this.updateMap({ refit: false });
         });

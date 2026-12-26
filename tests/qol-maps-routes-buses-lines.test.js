@@ -142,3 +142,69 @@ test('_formatDistance and _buildMapTooltipHtml include exact walk time, distance
     assert.match(tt, /London Bridge P3/);
     assert.match(tt, /4 min/);
 });
+
+test('_londonFareWindow classifies London peak, off-peak, weekends, and 20-min off-peak wait tips', () => {
+    const App = loadAppClass();
+    const app = Object.create(App.prototype);
+    // Monday 2026-12-21 08:15 UTC (GMT = London time in December)
+    const amPeak = app._londonFareWindow(Date.parse('2026-12-21T08:15:00Z'));
+    assert.equal(amPeak.isPeak, true);
+    assert.equal(amPeak.label, 'Peak');
+    assert.equal(amPeak.waitForOffPeakMins, 0);
+
+    // Monday 09:20 -> 10 min until 09:30 off-peak drop
+    const amWait = app._londonFareWindow(Date.parse('2026-12-21T09:20:00Z'));
+    assert.equal(amWait.isPeak, true);
+    assert.equal(amWait.waitForOffPeakMins, 10);
+    assert.equal(amWait.nextOffPeakClock, '09:30');
+
+    // Monday 10:00 -> Off-peak
+    const midday = app._londonFareWindow(Date.parse('2026-12-21T10:00:00Z'));
+    assert.equal(midday.isPeak, false);
+    assert.equal(midday.label, 'Off-peak');
+
+    // Monday 18:50 -> 10 min until 19:00 off-peak drop
+    const pmWait = app._londonFareWindow(Date.parse('2026-12-21T18:50:00Z'));
+    assert.equal(pmWait.isPeak, true);
+    assert.equal(pmWait.waitForOffPeakMins, 10);
+    assert.equal(pmWait.nextOffPeakClock, '19:00');
+
+    // Saturday 08:30 -> Off-peak
+    const sat = app._londonFareWindow(Date.parse('2026-12-26T08:30:00Z'));
+    assert.equal(sat.isPeak, false);
+    assert.equal(sat.label, 'Off-peak');
+});
+
+test('_fetchCargoBikeRoute converts BRouter GeoJSON into a cargo-bike Journey with elevation and GPX/Maps links', async () => {
+    const context = {
+        document: {
+            addEventListener() {},
+            createElement() { return { set textContent(v) { this.innerHTML = String(v); }, innerHTML: '' }; }
+        },
+        L: { divIcon: x => x },
+        AbortSignal: globalThis.AbortSignal,
+        fetch: async () => ({
+            ok: true,
+            json: async () => ({
+                features: [{
+                    properties: { 'track-length': '15200', 'total-time': '2460', 'filtered ascend': '8' },
+                    geometry: { coordinates: [[-0.0566, 51.4053, 32], [-0.0209, 51.5051, 14]] }
+                }]
+            })
+        })
+    };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+    const j = await app._fetchCargoBikeRoute(
+        { label: 'SE20', lat: 51.4053, lon: -0.0566 },
+        { label: 'Canary Wharf', lat: 51.5051, lon: -0.0209 },
+        'trekking'
+    );
+    assert.equal(j.isCargoBike, true);
+    assert.equal(j.duration, 41);
+    assert.equal(j.cargoMeta.km, '15.2');
+    assert.equal(j.cargoMeta.ascendM, 8);
+    assert.match(j.cargoMeta.gpxUrl, /format=gpx/);
+    assert.match(j.cargoMeta.gmapsUrl, /travelmode=bicycling/);
+    assert.deepEqual(JSON.parse(j.legs[0].path.lineString), [[51.4053, -0.0566], [51.5051, -0.0209]]);
+});
