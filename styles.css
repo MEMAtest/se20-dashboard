@@ -796,7 +796,7 @@ input { font-family: inherit; }
 .jd-view-switch { display: flex; gap: 5px; background: var(--card-alt); border: 1px solid var(--line); padding: 5px; border-radius: 14px; margin: 16px 0; }
 .jd-view-switch button { flex: 1; min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); font: inherit; font-size: 14px; font-weight: 700; }
 .jd-view-switch button[aria-pressed="true"] { background: var(--blue); color: white; box-shadow: var(--shadow); }
-.jd-map-panel { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.jd-map-panel { position: relative; z-index: 1; isolation: isolate; background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
 .jd-map { height: clamp(280px, 48vh, 460px); background: var(--card-alt); z-index: 0; }
 .jd-map-footer { display: flex; align-items: center; gap: 10px; padding: 12px; }
 .jd-map-footer button { flex-shrink: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-alt); color: var(--blue); padding: 8px; font-weight: 700; }
@@ -806,6 +806,7 @@ input { font-family: inherit; }
 .journey-map-pin.start { background: #147e55; }
 .journey-map-pin.finish { background: #d63438; }
 .jd-actions { position: sticky; bottom: calc(82px + env(safe-area-inset-bottom, 0px)); z-index: 2; padding: 10px 0; background: var(--bg); }
+#jd-map-panel:not([hidden]) ~ .jd-actions { position: static; }
 .jd-act { min-height: 50px; }
 @media (max-width: 370px) {
     .jd-summary { padding: 15px; }
