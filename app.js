@@ -222,6 +222,8 @@ class PengeDash {
         }
         if (this.currentScreen === 'line' && name !== 'line') this._lineRevision = (this._lineRevision || 0) + 1;
         if (this._busTrackTimer) this.closeBusTracker();   // don't leave the tracker polling over a new screen
+        this.closeModal?.();
+        this.closeDetailModal?.();
         // Journey-detail arrivals are deliberately short lived. Do not keep polling
         // once the person has gone back to results (or another part of the app).
         // 'journey' and 'journey-live' share one guidance object/timer (see
@@ -3244,6 +3246,11 @@ class PengeDash {
         detail.addEventListener('click', (e) => {
             if (e.target === detail) this.closeDetailModal();
         });
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (modal.classList.contains('active')) this.closeModal();
+            if (detail.classList.contains('active')) this.closeDetailModal();
+        });
     }
 
     openDetailModal(title, bodyHtml) {
@@ -3255,11 +3262,11 @@ class PengeDash {
     }
 
     closeDetailModal() {
-        document.getElementById('detail-modal').classList.remove('active');
+        document.getElementById('detail-modal')?.classList.remove('active');
     }
 
     closeModal() {
-        document.getElementById('next-trains-modal').classList.remove('active');
+        document.getElementById('next-trains-modal')?.classList.remove('active');
     }
 
     // ==================== COMMUTE BOARDS (Home ⇄ Work + Cargo Bike Briefing) ====================
@@ -4742,7 +4749,15 @@ class PengeDash {
         }
         const saved = document.getElementById('origin-saved');
         if (saved) {
-            const places = (this.savedPlaces || []).filter(p => JourneyGuidance.validJourneyCoordinates(p)).slice(0, 8);
+            const normLbl = s => String(s || '').toLowerCase().trim();
+            const sameSpot = (a, b) => !!(a && b && (
+                (normLbl(a.label) && normLbl(a.label) === normLbl(b.label)) ||
+                (a.postcode && b.postcode && normLbl(a.postcode) === normLbl(b.postcode)) ||
+                (Number.isFinite(+a.lat) && Number.isFinite(+b.lat) && Math.abs(+a.lat - +b.lat) < 0.0008 && Math.abs(+a.lon - +b.lon) < 0.0008)
+            ));
+            const places = (this.savedPlaces || [])
+                .filter(p => JourneyGuidance.validJourneyCoordinates(p) && !sameSpot(p, this.home) && !sameSpot(p, this.workPlace))
+                .slice(0, 8);
             saved.innerHTML = places.map((p, i) => `<button type="button" data-origin-saved="${i}">${this.escapeHtml(p.label || p.postcode || 'Saved place')}</button>`).join('');
             saved.querySelectorAll('[data-origin-saved]').forEach(b => b.addEventListener('click', () => this._selectJourneyOrigin(places[+b.dataset.originSaved])));
         }
@@ -7025,7 +7040,10 @@ class PengeDash {
     renderFavouriteJourneys() {
         const list = document.getElementById('favourites-list');
         if (list) {
-            const display = (this.favouriteJourneys || []).slice(0, 4);
+            const quickSet = new Set((this.destinations || []).map(d => String(d || '').toLowerCase().trim()));
+            const display = (this.favouriteJourneys || [])
+                .filter(f => !quickSet.has(String(f.destination || '').toLowerCase().trim()))
+                .slice(0, 4);
             list.innerHTML = display.map(f =>
                 `<span class="chip" data-destination="${this.escapeAttr(f.destination)}">🕐 ${this.escapeHtml(f.destination)}<button class="chip-x" data-remove="${this.escapeAttr(f.destination)}" aria-label="Remove">&times;</button></span>`
             ).join('');

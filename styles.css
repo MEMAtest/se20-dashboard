@@ -393,6 +393,7 @@ input { font-family: inherit; }
 .roundel.dlr { background: #00afad; } .roundel.dlr::after { background: #00afad; }
 .roundel.elizabeth { background: #6950a1; } .roundel.elizabeth::after { background: #6950a1; }
 .roundel.rail { background: #1d1d1b; } .roundel.rail::after { background: #1d1d1b; }
+[data-theme="dark"] .roundel.rail { background: #94a3b8; } [data-theme="dark"] .roundel.rail::after { background: #94a3b8; }
 .roundel.bus { background: #e3221b; border-radius: 5px; } .roundel.bus::before { display:none; } .roundel.bus::after { display:none; }
 
 /* ---------- Nearby ---------- */
@@ -805,8 +806,8 @@ input { font-family: inherit; }
 .journey-map-pin { background: #1261ed; border: 3px solid white; border-radius: 50%; color: white; display: flex; justify-content: center; align-items: center; font-weight: 800; box-shadow: 0 2px 6px #0005; }
 .journey-map-pin.start { background: #147e55; }
 .journey-map-pin.finish { background: #d63438; }
-.jd-actions { position: sticky; bottom: calc(82px + env(safe-area-inset-bottom, 0px)); z-index: 2; padding: 10px 0; background: var(--bg); }
-#jd-map-panel:not([hidden]) ~ .jd-actions { position: static; }
+.jd-actions { position: static; padding: 10px 0; }
+#origin-picker:not([hidden]) ~ #origin-status { display: none; }
 .jd-act { min-height: 50px; }
 @media (max-width: 370px) {
     .jd-summary { padding: 15px; }
@@ -948,10 +949,12 @@ input { font-family: inherit; }
 .modal-subtitle { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .modal-close { background: var(--card-alt); border: none; color: var(--text); width: 34px; height: 34px; border-radius: 50%; font-size: 20px; flex-shrink: 0; }
 .modal-departures { display: flex; flex-direction: column; gap: 8px; }
-.modal-departure { display: flex; align-items: center; justify-content: space-between; padding: 12px; background: var(--card-alt); border-radius: 12px; }
+.modal-departure { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; background: var(--card-alt); border-radius: 12px; }
+.modal-departure-info { min-width: 0; flex: 1; }
+.modal-departure-time-col { flex-shrink: 0; text-align: right; }
 .modal-departure:first-child { background: var(--blue-soft); }
 .modal-departure-dest { font-weight: 600; font-size: 14px; }
-.modal-departure-time { font-size: 18px; font-weight: 800; color: var(--green); }
+.modal-departure-time { font-size: 18px; font-weight: 800; color: var(--green); white-space: nowrap; }
 .alert-detail-item { padding: 13px; background: var(--card-alt); border-radius: 12px; border-left: 3px solid var(--red); }
 .alert-detail-line { font-weight: 700; font-size: 15px; }
 .alert-detail-status { font-size: 12px; color: var(--red); font-weight: 600; margin: 2px 0 6px; }
