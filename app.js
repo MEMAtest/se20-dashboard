@@ -7017,9 +7017,10 @@ class PengeDash {
 
     _shortMapLabel(name) {
         return String(name || '')
-            .replace(/\s+(Rail|Railway|Underground|Overground|Tram|DLR)\s+Station$/i, '')
-            .replace(/\s+Station$/i, '')
+            .replace(/\s+(Rail|Railway|Underground|Overground|Tram|DLR)\s+(Station|Stop)$/i, '')
+            .replace(/\s+(Station|Stop)$/i, '')
             .replace(/\bJunction\b/i, 'Jn')
+            .replace(/\bRoad\b/i, 'Rd')
             .trim();
     }
 
