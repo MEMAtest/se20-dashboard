@@ -28,9 +28,10 @@ test('navigation places Tube map directly after Buses and before Lines on deskto
     assert.deepEqual(screensOf(botMatch[0]), ['plan', 'nearby', 'buses', 'tube', 'lines', 'saved']);
 });
 
-test('service worker uses v2 tile cache for Esri and OSM without CARTO API-key tiles', () => {
+test('service worker uses v3 tile cache for OSM France, CyclOSM, and Esri without CARTO API-key tiles', () => {
     const sw = read('sw.js');
-    assert.match(sw, /TILE_CACHE = 'penge-dash-tiles-v2'/);
+    assert.match(sw, /TILE_CACHE = 'penge-dash-tiles-v3'/);
+    assert.match(sw, /tile-cyclosm\.openstreetmap\.fr/);
     assert.match(sw, /server\.arcgisonline\.com/);
     assert.match(sw, /tile\.openstreetmap\.fr/);
     assert.doesNotMatch(sw, /basemaps\.cartocdn\.com/);
@@ -119,4 +120,25 @@ test('index.html exposes Buses grouping toggle, bike pace pills, and plan favour
     assert.match(html, /id="buses-view-grouped"/);
     assert.match(html, /id="journey-bike-row"/);
     assert.match(html, /id="plan-fav-alert"/);
+    assert.match(html, /id="map-style-switch"/);
+    assert.match(html, /id="nearby-map-peek"/);
+});
+
+test('_formatDistance and _buildMapTooltipHtml include exact walk time, distance, and live departures', () => {
+    const App = loadAppClass();
+    const app = Object.create(App.prototype);
+    app.home = { isCurrentLocation: false };
+    assert.equal(app._formatDistance(420), '420 m');
+    assert.equal(app._formatDistance(1280), '1.3 km (0.8 mi)');
+    const tt = app._buildMapTooltipHtml({
+        name: 'Norwood Junction',
+        walk: 16,
+        distMeters: 1280,
+        isBus: false,
+        deps: [{ dest: 'London Bridge', platform: '3', mins: 4 }]
+    });
+    assert.match(tt, /Norwood Junction/);
+    assert.match(tt, /~16 min walk · 1\.3 km \(0\.8 mi\) from Home/);
+    assert.match(tt, /London Bridge P3/);
+    assert.match(tt, /4 min/);
 });

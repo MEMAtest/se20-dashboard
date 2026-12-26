@@ -758,12 +758,22 @@ class PengeDash {
         this.renderLiveNow();
     }
 
+    _formatDistance(meters) {
+        const m = Math.round(Number(meters));
+        if (!Number.isFinite(m) || m < 0) return '';
+        if (m < 1000) return `${m} m`;
+        const km = (m / 1000).toFixed(1);
+        const mi = (m / 1609.34).toFixed(1);
+        return `${km} km (${mi} mi)`;
+    }
+
     renderLiveNow() {
         const el = document.getElementById('live-now');
         if (!el) return;
         const now = Date.now();
         const home = this.home || CONFIG.DEFAULT_HOME;
-        const walkFor = (lat, lon) => Math.max(1, Math.round(this.calculateDistance(home.lat, home.lon, lat, lon) * 1000 / 80));
+        const distMetersFor = (lat, lon) => Math.round(this.calculateDistance(home.lat, home.lon, lat, lon) * 1000);
+        const walkFor = (lat, lon) => Math.max(1, Math.round(distMetersFor(lat, lon) / 80));
 
         // Next bus: soonest one you can still walk to (from the Buses data).
         let busHtml = '<div class="ln-row ln-muted">🚌 Finding the next bus…</div>';
@@ -784,7 +794,9 @@ class PengeDash {
 
         const stationHtml = (CONFIG.LIVE_NOW_STATIONS || []).map(st => {
             const board = (this._liveNow || {})[st.crs];
-            const walk = walkFor(st.lat, st.lon);
+            const distM = distMetersFor(st.lat, st.lon);
+            const walk = Math.max(1, Math.round(distM / 80));
+            const distText = this._formatDistance(distM);
             let body;
             if (!board) {
                 body = '<div class="ln-dep ln-muted">Checking live trains…</div>';
@@ -824,14 +836,18 @@ class PengeDash {
                         const platform = String(d.plat || '').replace(/^Platform\s+/i, '').replace(/\s+Platform$/i, '');
                         const plat = platform && platform !== '-' ? `<span class="ln-plat">${/^\d+[a-z]?$/i.test(platform) ? 'P' : ''}${this.escapeHtml(platform)}</span>` : '';
                         const due = d.expectedArrival ? Date.parse(d.expectedArrival) : d.mins != null ? now + d.mins * 60000 : null;
+                        const margin = (!d.cancelled && !scheduledOnly && d.mins != null) ? (d.mins - walk) : null;
+                        const catchPill = margin != null && margin >= 0 && margin <= 20
+                            ? `<span class="ln-catch${margin <= 2 ? ' tight' : ''}">${margin <= 1 ? 'Leave now' : `Leave in ${margin}m`}</span>` : '';
                         const time = d.cancelled || scheduledOnly ? `<b class="ln-mins muted">${this.escapeHtml(d.sched || '')}</b>`
                             : `<b class="ln-mins${d.mins != null && d.mins <= walk ? ' tight' : ''}" ${due ? `data-due="${due}" data-zero="due"` : ''}>${d.mins == null ? this.escapeHtml(d.sched || '') : d.mins <= 0 ? 'due' : d.mins + ' min'}</b>`;
-                        return `<div class="ln-dep${d.cancelled ? ' cancelled' : ''}"><span class="ln-dest">${this.escapeHtml(d.dest)}</span>${plat}${status}${time}</div>`;
+                        return `<div class="ln-dep${d.cancelled ? ' cancelled' : ''}"><span class="ln-dest">${this.escapeHtml(d.dest)}</span>${plat}${catchPill}${status}${time}</div>`;
                     }).join('');
                 }
             }
-            return `<button class="ln-station" data-ln-station="${this.escapeAttr(st.id)}" data-ln-name="${this.escapeAttr(st.name)}">
-                <div class="ln-station-head"><b>🚆 ${this.escapeHtml(st.name)}</b><small>${walk} min walk ›</small></div>
+            const hoverTitle = `${st.name} · ~${walk} min walk · ${distText} away`;
+            return `<button class="ln-station" title="${this.escapeAttr(hoverTitle)}" data-ln-station="${this.escapeAttr(st.id)}" data-ln-name="${this.escapeAttr(st.name)}">
+                <div class="ln-station-head"><b>🚆 ${this.escapeHtml(st.name)}</b><small>${walk} min · ${this.escapeHtml(distText)} ›</small></div>
                 ${board?.partial && !board.error ? '<div class="ln-source">TfL services only · National Rail unavailable</div>' : ''}
                 ${TransitData.freshBoard(board, now) && board.provider === 'Trainiac' ? '<div class="ln-source">National Rail via Trainiac</div>' : ''}
                 ${body}
@@ -1741,12 +1757,13 @@ class PengeDash {
             } else if (live) {
                 nextHtml = '<span class="ni-next-empty">No live predictions received. Check the station board.</span>';
             }
+            const distLabel = this._formatDistance(st.distance);
             items.push(`
-                <button class="nearby-item" data-distance="${st.distance}" data-modes="${this.escapeAttr((st.modes || []).join(' '))}" data-station-id="${this.escapeAttr(st.id)}" data-station-name="${this.escapeAttr(st.name)}">
+                <button class="nearby-item" title="${this.escapeAttr(`${st.name} · ~${walk} min walk · ${distLabel} away`)}" data-distance="${st.distance}" data-modes="${this.escapeAttr((st.modes || []).join(' '))}" data-station-id="${this.escapeAttr(st.id)}" data-station-name="${this.escapeAttr(st.name)}">
                     <span class="ni-icon ${mode}">${this._modeEmoji(mode)}</span>
                     <span class="ni-body">
                         <span class="ni-name">${this.escapeHtml(st.name)}</span>
-                        <span class="ni-sub">~${walk} min walk · ${st.distance} m straight-line distance</span>
+                        <span class="ni-sub">~${walk} min walk · ${this.escapeHtml(distLabel)} away</span>
                         <span class="ni-tags">${tags}</span>
                         ${nextHtml}
                     </span>
@@ -1782,12 +1799,14 @@ class PengeDash {
             // "Did you know" frequency of the soonest line.
             const freq = this._soonestLineFreq(arrivals);
             const freqHtml = freq ? `<span class="ni-tags"><span class="freq-chip">${freq.icon} ${this.escapeHtml(arrivals[0].line)} every ~${freq.everyMin} min</span></span>` : '';
+            const stopDistLabel = this._formatDistance(stop.distance);
+            const stopLetterBadge = stop.indicator ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(String(stop.indicator).replace(/^Stop\s+/i, '').trim())}</span> ` : '';
             items.push(`
-                <button class="nearby-item" data-distance="${stop.distance}" data-modes="bus" data-busstop-id="${this.escapeAttr(stop.id)}" data-busstop-name="${this.escapeAttr(stop.name)}">
+                <button class="nearby-item" title="${this.escapeAttr(`${stop.name} · ~${walk} min walk · ${stopDistLabel} away`)}" data-distance="${stop.distance}" data-modes="bus" data-busstop-id="${this.escapeAttr(stop.id)}" data-busstop-name="${this.escapeAttr(stop.name)}">
                     <span class="ni-icon bus">🚌</span>
                     <span class="ni-body">
-                        <span class="ni-name">${this.escapeHtml(stop.name)}</span>
-                        <span class="ni-sub">~${walk} min walk · ${stop.distance} m${towards ? ' · ' + this.escapeHtml(towards) : ''}</span>
+                        <span class="ni-name">${stopLetterBadge}${this.escapeHtml(stop.name)}</span>
+                        <span class="ni-sub">~${walk} min walk · ${this.escapeHtml(stopDistLabel)}${towards ? ' · ' + this.escapeHtml(towards) : ''}</span>
                         ${freqHtml}
                         ${nextHtml}
                     </span>
@@ -2895,6 +2914,7 @@ class PengeDash {
         this.liveDepartures = merged;
         this.renderLiveDepartures();
         this.renderNearbyNow();   // refresh station rows with inline live times
+        this.updateMap({ refit: false }); // refresh floating live countdowns on Nearby map pins
         this.fetchFavArrivals();  // keep favourite stations' boards current too
         this._fetchBusDisruptions();                              // line-level bus disruptions (cached)
         if (this.currentScreen === 'buses') this.renderBusesScreen();
@@ -3122,28 +3142,58 @@ class PengeDash {
         }
     }
 
-    _createMapTileLayer(map, onError) {
+    _createMapTileLayer(map, onError, style = null) {
+        const chosen = style || this._nearbyMapStyle || 'transit';
         const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const primaryUrl = dark
-            ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-            : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-        const layer = L.tileLayer(primaryUrl, {
-            maxZoom: dark ? 16 : 19,
-            attribution: '&copy; Esri &copy; OpenStreetMap contributors'
-        }).addTo(map);
+        let primaryUrl, attribution, maxZoom = 19, fallbacks;
+        if (chosen === 'bike') {
+            primaryUrl = 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png';
+            attribution = '&copy; OpenStreetMap &copy; CyclOSM';
+            fallbacks = [
+                'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+                'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+            ];
+        } else if (chosen === 'aerial') {
+            primaryUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+            attribution = '&copy; Esri &copy; OpenStreetMap contributors';
+            fallbacks = [
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+            ];
+        } else {
+            // Vibrant Citymapper-like Transit basemap (green parks, warm roads, blue station names)
+            // with clean Esri World Street / Dark Gray & OSM fallbacks (zero API key required).
+            primaryUrl = 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png';
+            attribution = '&copy; OpenStreetMap France &copy; OpenStreetMap contributors';
+            fallbacks = [
+                dark
+                    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+                    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+            ];
+        }
+        const layer = L.tileLayer(primaryUrl, { maxZoom, attribution }).addTo(map);
         let fallbackStep = 0;
         layer.on('tileerror', () => {
-            if (fallbackStep === 0) {
-                fallbackStep = 1;
-                layer.setUrl('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png');
-            } else if (fallbackStep === 1) {
-                fallbackStep = 2;
-                layer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+            if (fallbackStep < fallbacks.length) {
+                layer.setUrl(fallbacks[fallbackStep++]);
             } else if (onError) {
                 onError();
             }
         });
         return layer;
+    }
+
+    setNearbyMapStyle(style) {
+        const next = ['transit', 'bike', 'aerial'].includes(style) ? style : 'transit';
+        this._nearbyMapStyle = next;
+        try { localStorage.setItem('pengedash-map-style', next); } catch (_) {}
+        document.querySelectorAll('#map-style-switch [data-map-style]').forEach(btn =>
+            btn.setAttribute('aria-pressed', String(btn.dataset.mapStyle === next)));
+        if (this.map && this._nearbyTileLayer) {
+            this.map.removeLayer(this._nearbyTileLayer);
+            this._nearbyTileLayer = this._createMapTileLayer(this.map, null, next);
+        }
     }
 
     // ==================== QUIRKY PERSONALITY ====================
@@ -6883,6 +6933,7 @@ class PengeDash {
         document.querySelectorAll('[data-nearby-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.nearbyMode === mode)));
         const empty = document.getElementById('nearby-filter-empty');
         if (empty) empty.hidden = mode === 'all' || count > 0;
+        if (this.map) this.updateMap({ refit: false });
     }
 
     updateNearbyLocationUI(message) {
@@ -6931,9 +6982,17 @@ class PengeDash {
             return;
         }
         this._mapInit = true;
+        try {
+            const savedStyle = localStorage.getItem('pengedash-map-style');
+            this._nearbyMapStyle = ['transit', 'bike', 'aerial'].includes(savedStyle) ? savedStyle : 'transit';
+        } catch (_) { this._nearbyMapStyle = 'transit'; }
+        document.querySelectorAll('#map-style-switch [data-map-style]').forEach(btn => {
+            btn.setAttribute('aria-pressed', String(btn.dataset.mapStyle === this._nearbyMapStyle));
+            btn.addEventListener('click', () => this.setNearbyMapStyle(btn.dataset.mapStyle));
+        });
         const center = this.home ? [this.home.lat, this.home.lon] : [CONFIG.LOCATION.lat, CONFIG.LOCATION.lon];
         this.map = L.map(el, { zoomControl: true, attributionControl: true }).setView(center, 14);
-        this._nearbyTileLayer = this._createMapTileLayer(this.map);
+        this._nearbyTileLayer = this._createMapTileLayer(this.map, null, this._nearbyMapStyle);
         this.radiusLayer = L.layerGroup().addTo(this.map);
         this.markersLayer = L.layerGroup().addTo(this.map);
         this.userLayer = L.layerGroup().addTo(this.map);
@@ -6956,7 +7015,108 @@ class PengeDash {
         this.updateMap();
     }
 
-    updateMap() {
+    _shortMapLabel(name) {
+        return String(name || '')
+            .replace(/\s+(Rail|Railway|Underground|Overground|Tram|DLR)\s+Station$/i, '')
+            .replace(/\s+Station$/i, '')
+            .replace(/\bJunction\b/i, 'Jn')
+            .trim();
+    }
+
+    _cmStationIcon(st, mode, nextMins) {
+        const icon = this._modeEmoji(mode);
+        const shortName = this._shortMapLabel(st.name);
+        const minsBadge = Number.isFinite(nextMins) && nextMins >= 0
+            ? `<span class="cm-pin-mins${nextMins <= 3 ? ' urgent' : ''}">${nextMins <= 0 ? 'due' : nextMins + 'm'}</span>` : '';
+        const selected = this._peekStopId === st.id ? ' selected' : '';
+        return L.divIcon({
+            className: 'cm-pin-wrap',
+            html: `<div class="cm-pin cm-pin--${mode}${selected}"><span>${icon}</span><span class="cm-pin-name">${this.escapeHtml(shortName)}</span>${minsBadge}</div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0]
+        });
+    }
+
+    _cmBusIcon(stop, nextMins) {
+        const letter = String(stop.indicator || '').replace(/^Stop\s+/i, '').trim();
+        const label = letter ? letter : 'Bus';
+        const minsBadge = Number.isFinite(nextMins) && nextMins >= 0
+            ? `<span class="cm-pin-mins${nextMins <= 3 ? ' urgent' : ''}">${nextMins <= 0 ? 'due' : nextMins + 'm'}</span>` : '';
+        const selected = this._peekStopId === stop.id ? ' selected' : '';
+        return L.divIcon({
+            className: 'cm-pin-wrap',
+            html: `<div class="cm-pin cm-pin--bus${selected}"><span>🚌</span><span>${this.escapeHtml(label)}</span>${minsBadge}</div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0]
+        });
+    }
+
+    _buildMapTooltipHtml({ name, indicator, walk, distMeters, deps, isBus }) {
+        const stopBadge = isBus && indicator
+            ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(String(indicator).replace(/^Stop\s+/i, '').trim())}</span>` : '';
+        const distText = this._formatDistance(distMeters);
+        const fromWho = this.home?.isCurrentLocation ? 'from you' : 'from Home';
+        const depRows = (deps || []).slice(0, 2).map(d => {
+            const label = (isBus && d.line ? `${d.line} → ` : (d.line ? `${d.line} · ` : '')) + (d.dest || 'Departure');
+            const plat = (!isBus && d.platform && d.platform !== '-') ? ` P${this.escapeHtml(String(d.platform))}` : '';
+            const mins = Number.isFinite(d.mins) ? (d.mins <= 0 ? 'due' : `${d.mins} min`) : (d.scheduledTime || '');
+            return `<div class="cm-tt-dep"><span>${this.escapeHtml(label)}${plat}</span><b class="${Number.isFinite(d.mins) && d.mins <= 3 ? 'urgent' : ''}">${this.escapeHtml(mins)}</b></div>`;
+        }).join('');
+        return `<div class="cm-tt-head">${stopBadge}<span>${this.escapeHtml(name)}</span></div>
+            <div class="cm-tt-dist">🚶 ~${walk} min walk · ${this.escapeHtml(distText)} ${fromWho}</div>
+            ${depRows ? `<div class="cm-tt-deps">${depRows}</div>` : ''}`;
+    }
+
+    _showNearbyMapPeek(item) {
+        const box = document.getElementById('nearby-map-peek');
+        if (!box || !item) return;
+        this._peekStopId = item.id;
+        const accentMap = { overground: '#f97316', tube: '#dc241f', elizabeth: '#7c3aed', dlr: '#06b6d4', tram: '#10b981', bus: '#dc2626', rail: '#2563eb' };
+        box.style.setProperty('--peek-accent', accentMap[item.mode] || '#2563eb');
+        const stopBadge = item.isBus && item.indicator
+            ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(String(item.indicator).replace(/^Stop\s+/i, '').trim())}</span>` : '';
+        const distText = this._formatDistance(item.distMeters);
+        const fromWho = this.home?.isCurrentLocation ? 'from you' : 'from Home';
+        const deps = (item.deps || []).slice(0, 3);
+        const depsHtml = deps.length
+            ? deps.map(d => {
+                const dest = (item.isBus && d.line ? `${d.line} → ` : (d.line ? `${d.line} · ` : '')) + (d.dest || 'Departure');
+                const plat = (!item.isBus && d.platform && d.platform !== '-')
+                    ? `<span class="rc-plat-badge">P${this.escapeHtml(String(d.platform))}</span>` : '';
+                const mins = Number.isFinite(d.mins) ? (d.mins <= 0 ? 'due' : `${d.mins} min`) : (d.scheduledTime || '');
+                return `<div class="nmp-dep"><span class="nmp-dep-dest">${this.escapeHtml(dest)}</span>${plat}<span class="nmp-dep-mins${Number.isFinite(d.mins) && d.mins <= 3 ? ' urgent' : ''}">${this.escapeHtml(mins)}</span></div>`;
+            }).join('')
+            : `<div class="nmp-dep"><span class="nmp-dep-dest">Tap Live board to check departures</span></div>`;
+        box.hidden = false;
+        box.innerHTML = `
+            <div class="nmp-head">
+                <div>
+                    <h4 class="nmp-title">${stopBadge}${this.escapeHtml(item.name)}</h4>
+                    <p class="nmp-dist">🚶 ~${item.walk} min walk · ${this.escapeHtml(distText)} ${fromWho}</p>
+                </div>
+                <button type="button" class="nmp-close" id="nmp-close" aria-label="Close station preview">&times;</button>
+            </div>
+            <div class="nmp-deps">${depsHtml}</div>
+            <footer class="nmp-actions">
+                <button type="button" class="primary" id="nmp-board">Live board ›</button>
+                <button type="button" id="nmp-route">Route here</button>
+            </footer>`;
+        document.getElementById('nmp-close')?.addEventListener('click', () => {
+            this._peekStopId = null;
+            box.hidden = true;
+            this.updateMap({ refit: false });
+        });
+        document.getElementById('nmp-board')?.addEventListener('click', () => this.openStopModal(item.id, item.name, item.isBus));
+        document.getElementById('nmp-route')?.addEventListener('click', () => {
+            this._invalidateJourneySearch();
+            const destInput = document.getElementById('destination-input');
+            if (destInput) destInput.value = item.name;
+            this.showScreen('plan');
+            this.planJourney(item.name, { destPlace: { label: item.name, lat: item.lat, lon: item.lon } });
+        });
+    }
+
+    updateMap({ refit = true } = {}) {
         if (!this.map || typeof L === 'undefined' || !this.home) return;
         this.markersLayer.clearLayers();
         this.radiusLayer.clearLayers();
@@ -6970,41 +7130,84 @@ class PengeDash {
         }
         const center = [lat, lon];
 
-        // Walk-radius rings (~80 m/min): 5 min and 10 min
-        [{ r: 400 }, { r: 800 }].forEach(c => {
-            L.circle(center, { radius: c.r, color: '#2f6bff', weight: 1, opacity: 0.5, fillColor: '#2f6bff', fillOpacity: 0.05, dashArray: '4 4' }).addTo(this.radiusLayer);
+        // Walk-radius rings (~80 m/min): 5 min (400m) and 10 min (800m) with edge labels
+        [{ r: 400, label: '5 min walk' }, { r: 800, label: '10 min walk' }].forEach(c => {
+            L.circle(center, { radius: c.r, color: '#2f6bff', weight: 1.5, opacity: 0.55, fillColor: '#2f6bff', fillOpacity: 0.045, dashArray: '5 5' }).addTo(this.radiusLayer);
+            const northLat = lat + (c.r / 111320);
+            L.marker([northLat, lon], {
+                interactive: false,
+                icon: L.divIcon({
+                    className: 'map-ring-label-wrap',
+                    html: `<span class="map-ring-label">${c.label}</span>`,
+                    iconSize: [0, 0], iconAnchor: [0, 0]
+                })
+            }).addTo(this.radiusLayer);
         });
 
         // Centre pin — "you are here" on a live GPS position, else the home base
         const onCurrent = !!this.home.isCurrentLocation;
         const centreLabel = this.home.label || (onCurrent ? 'You are here' : 'Home');
         L.marker(center, { icon: this._mapIcon(onCurrent ? 'here' : 'home'), title: centreLabel, zIndexOffset: 1000 }).addTo(this.markersLayer)
-            .bindPopup(this.escapeHtml(centreLabel));
+            .bindTooltip(`<b>${this.escapeHtml(centreLabel)}</b>`, { direction: 'top', offset: [0, -14], className: 'cm-map-tooltip' });
         const centreText = document.getElementById('nearby-map-centre');
         if (centreText) centreText.textContent = onCurrent ? 'Your location' : this.home.label || 'Home';
 
-        const bounds = [center];
-        const mk = (mlat, mlon, mode, label, onClick) => {
-            if (mlat == null || mlon == null || !Number.isFinite(+mlat) || !Number.isFinite(+mlon)) return;
-            const m = L.marker([mlat, mlon], { icon: this._mapIcon(mode), title: label }).addTo(this.markersLayer).bindPopup(this.escapeHtml(label));
-            if (onClick) m.on('click', onClick);
-            bounds.push([+mlat, +mlon]);
+        const filterMode = this._nearbyMode || 'all';
+        const matchesMode = (modes) => {
+            if (filterMode === 'all') return true;
+            if (filterMode === 'rail') return modes.some(m => ['national-rail', 'overground', 'elizabeth-line', 'dlr'].includes(m));
+            return modes.includes(filterMode);
         };
+
+        const bounds = [center];
+        const addItemMarker = (item) => {
+            if (item.lat == null || item.lon == null || !Number.isFinite(+item.lat) || !Number.isFinite(+item.lon)) return;
+            const firstDep = (item.deps || []).find(d => !d.cancelled && Number.isFinite(d.mins) && d.mins >= 0);
+            const icon = item.isBus
+                ? this._cmBusIcon(item, firstDep?.mins)
+                : this._cmStationIcon(item, item.mode, firstDep?.mins);
+            const m = L.marker([+item.lat, +item.lon], {
+                icon,
+                title: `${item.name} · ~${item.walk} min walk · ${this._formatDistance(item.distMeters)}`,
+                zIndexOffset: item.isBus ? 200 : 500
+            }).addTo(this.markersLayer);
+            m.bindTooltip(this._buildMapTooltipHtml(item), {
+                direction: 'top',
+                offset: [0, -14],
+                opacity: 1,
+                className: 'cm-map-tooltip'
+            });
+            m.on('click', () => {
+                this._showNearbyMapPeek(item);
+                this.map.panTo([+item.lat, +item.lon], { animate: true });
+                this.updateMap({ refit: false });
+            });
+            bounds.push([+item.lat, +item.lon]);
+        };
+
         (this.nearbyStations || []).forEach(s => {
-            mk(s.lat, s.lon, this._stationMode(s), s.name, () => this.openStopModal(s.id, s.name, false));
+            const modes = s.modes || [];
+            if (!matchesMode(modes)) return;
+            const distMeters = Number.isFinite(+s.distance) ? +s.distance : Math.round(this.calculateDistance(lat, lon, s.lat, s.lon) * 1000);
+            const walk = Math.max(1, Math.round(distMeters / 80));
+            const deps = (this.stationData && this.stationData[s.id]) || s.nextDepartures || [];
+            addItemMarker({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, mode: this._stationMode(s), isBus: false, distMeters, walk, deps });
         });
-        (this.nearbyBusStops || []).forEach(b => mk(b.lat, b.lon, 'bus', b.name, () => this.openStopModal(b.id, b.name, true)));
+        (this.nearbyBusStops || []).forEach(b => {
+            if (!matchesMode(['bus'])) return;
+            const distMeters = Number.isFinite(+b.distance) ? +b.distance : Math.round(this.calculateDistance(lat, lon, b.lat, b.lon) * 1000);
+            const walk = Math.max(1, Math.round(distMeters / 80));
+            const deps = (this.busStopData && this.busStopData[b.id]) || [];
+            addItemMarker({ id: b.id, name: b.name, indicator: b.indicator || '', lat: b.lat, lon: b.lon, mode: 'bus', isBus: true, distMeters, walk, deps });
+        });
 
-        // Frame the local area: fit to the centre + nearby markers (never the whole
-        // world). With no markers, just centre at a sensible walking zoom.
-        // Remember the frame: when this runs while the Nearby screen is hidden the
-        // map is 0x0, fitBounds resolves to zoom 0 and the user sees the whole
-        // world. _applyMapFrame re-fits once the screen is visible (showScreen).
-        this._mapFrame = { bounds: bounds.length > 1 ? bounds.slice() : null, center };
-        this._applyMapFrame();
-
-        // Leaflet needs a size recalc when its container was hidden/resized
-        setTimeout(() => { if (this.map) this.map.invalidateSize(); }, 200);
+        // Frame the local area only when refit is requested (so live departure refreshes
+        // or clicking a marker never fight the user's current pan/zoom).
+        if (refit || !this._mapFrame) {
+            this._mapFrame = { bounds: bounds.length > 1 ? bounds.slice() : null, center };
+            this._applyMapFrame();
+            setTimeout(() => { if (this.map) this.map.invalidateSize(); }, 200);
+        }
     }
 
     // Small transient toast (used for location errors etc.)
