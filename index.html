@@ -48,7 +48,7 @@
         <div id="app-update-notice" class="app-update-notice" role="status" aria-live="polite" hidden><span id="app-update-message"></span><button id="app-update-button" type="button" hidden>Retry check</button></div>
         <!-- Offline banner -->
         <div class="offline-banner" id="offline-banner" role="alert" aria-live="assertive" style="display:none;">
-            <span class="offline-icon" aria-hidden="true">📡</span>
+            <span class="offline-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="17" r="2.2"/><path d="M8.5 13.5a5 5 0 0 1 7 0M5.5 10.5a9.5 9.5 0 0 1 13 0"/></svg></span>
             <span class="offline-text">Offline · showing cached data</span>
         </div>
 
@@ -57,7 +57,7 @@
             <div class="app-header-left">
                 <h1 class="app-title">Journey</h1>
                 <button class="location-chip" id="location-chip" title="Change home">
-                    <span class="location-pin">📍</span><span id="header-location">SE20</span>
+                    <span class="location-pin" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M19.5 10.5c0 6.2-7.5 11.2-7.5 11.2s-7.5-5-7.5-11.2a7.5 7.5 0 1 1 15 0z"/><circle cx="12" cy="10.2" r="2.6"/></svg></span><span id="header-location">SE20</span>
                 </button>
             </div>
             <div class="app-header-right">
@@ -72,13 +72,13 @@
             </div>
         </header>
 
-        <!-- Segmented top tabs (Alerts now lives on the header 🔔) -->
+        <!-- Segmented top tabs (bespoke 24px icons, zero emojis) -->
         <nav class="top-tabs" id="top-tabs" aria-label="Primary">
-            <button class="top-tab active" data-screen="plan" aria-current="page"><span class="tt-icon">⤳</span> Plan</button>
-            <button class="top-tab" data-screen="nearby"><span class="tt-icon">📍</span> Nearby</button>
-            <button class="top-tab" data-screen="buses"><span class="tt-icon">🚌</span> Buses</button>
-            <button class="top-tab" data-screen="tube"><span class="tt-icon">◉</span> Tube map</button>
-            <button class="top-tab" data-screen="lines"><span class="tt-icon">🚆</span> Lines</button>
+            <button class="top-tab active" data-screen="plan" aria-current="page"><svg class="tt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="6.5" cy="17.5" r="2.6"/><circle cx="17.5" cy="6.5" r="2.6"/><path d="M8.5 15.5l7-7"/></svg> Plan</button>
+            <button class="top-tab" data-screen="nearby"><svg class="tt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M19.5 10.5c0 6.2-7.5 11.2-7.5 11.2s-7.5-5-7.5-11.2a7.5 7.5 0 1 1 15 0z"/><circle cx="12" cy="10.2" r="2.5"/></svg> Nearby</button>
+            <button class="top-tab" data-screen="buses"><svg class="tt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="14" rx="3"/><path d="M4 11h16M7 18v2M17 18v2"/></svg> Buses</button>
+            <button class="top-tab" data-screen="tube"><svg class="tt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="5.5" cy="12" r="2.3"/><circle cx="12.5" cy="12" r="2.3"/><circle cx="18.5" cy="6.5" r="2.3"/><circle cx="18.5" cy="17.5" r="2.3"/><path d="M7.8 12h2.4M14.2 10.3l2.6-2.3M14.2 13.7l2.6 2.3"/></svg> Tube map</button>
+            <button class="top-tab" data-screen="lines"><svg class="tt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="5.5" cy="6.5" r="2"/><circle cx="18.5" cy="6.5" r="2"/><path d="M7.5 6.5h9"/><circle cx="5.5" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h9"/><circle cx="5.5" cy="17.5" r="2"/><circle cx="18.5" cy="17.5" r="2"/><path d="M7.5 17.5h9"/></svg> Lines</button>
         </nav>
 
         <main class="screens" id="screens">
@@ -90,6 +90,7 @@
                     <div class="plan-card-head">
                         <h2 class="card-title ed-display">WHERE TO?</h2>
                         <span class="mini-weather" id="mini-weather"></span>
+                        <span class="ed-coral-arc" aria-hidden="true"></span>
                     </div>
                     <div class="route-input">
                         <div class="route-input-fields">
@@ -119,9 +120,9 @@
                             <button type="button" id="origin-picker-close" class="origin-picker-close" aria-label="Close starting point picker">&times;</button>
                         </div>
                         <div class="origin-presets origin-presets--primary">
-                            <button type="button" id="origin-phone">◎ Phone location</button>
-                            <button type="button" id="origin-home">⌂ Home</button>
-                            <button type="button" id="origin-work" hidden>💼 Work</button>
+                            <button type="button" id="origin-phone">Phone location</button>
+                            <button type="button" id="origin-home">Home</button>
+                            <button type="button" id="origin-work" hidden>Work</button>
                         </div>
                         <div id="origin-saved" class="origin-presets"></div>
                         <form id="origin-search-form">
@@ -152,7 +153,7 @@
                         <button type="button" class="qt-pill" data-qt-offset="120">+2h</button>
                         <button type="button" class="qt-pill" data-qt-day="1" data-qt-time="08:00">Tmrw 08:00</button>
                         <button type="button" class="qt-pill" data-qt-day="1" data-qt-time="09:00">Tmrw 09:00</button>
-                        <button type="button" class="qt-pill qt-custom-toggle" id="qt-scrubber-toggle" aria-expanded="false" aria-controls="time-scrubber-panel">🕒 Pick</button>
+                        <button type="button" class="qt-pill qt-custom-toggle" id="qt-scrubber-toggle" aria-expanded="false" aria-controls="time-scrubber-panel">Pick time</button>
                     </div>
                     <div class="time-scrubber-panel" id="time-scrubber-panel" hidden>
                         <div class="ts-top-row">
@@ -189,15 +190,15 @@
 
                 <!-- Preference + mode filters (collapsed behind one summary button) -->
                 <button class="options-toggle" id="options-toggle" aria-expanded="false">
-                    <span id="options-summary">⚡ Fastest · Any mode · Now</span>
+                    <span id="options-summary">Fastest · Any mode · Now</span>
                     <span class="options-chevron">▾</span>
                 </button>
                 <div class="filter-strip" id="filter-strip">
                     <div class="pill-row" id="journey-pref-row">
-                        <button class="pill active" data-pref="">⚡ Fastest</button>
-                        <button class="pill" data-pref="leastwalking">🚶 Least walking</button>
-                        <button class="pill" data-pref="leastinterchange">🔁 Fewest changes</button>
-                        <button class="pill" data-stepfree="1">♿ Step-free</button>
+                        <button class="pill active" data-pref="">Fastest</button>
+                        <button class="pill" data-pref="leastwalking">Least walking</button>
+                        <button class="pill" data-pref="leastinterchange">Fewest changes</button>
+                        <button class="pill" data-stepfree="1">Step-free</button>
                     </div>
                     <div class="pill-row" id="journey-mode-row">
                         <button class="pill mode active" data-mode="all">Any mode</button>
@@ -206,12 +207,12 @@
                         <button class="pill mode" data-mode="overground">Overground</button>
                         <button class="pill mode" data-mode="tram">Tram</button>
                         <button class="pill mode" data-mode="bus">Bus</button>
-                        <button class="pill mode" data-mode="cycle">🚲 Bike</button>
+                        <button class="pill mode" data-mode="cycle">Cargo bike</button>
                     </div>
                     <div class="pill-row" id="journey-bike-row" hidden>
-                        <button type="button" class="pill bike-prof" data-bike-prof="Easy">🌿 Quietest</button>
-                        <button type="button" class="pill bike-prof active" data-bike-prof="Moderate">🚲 Balanced</button>
-                        <button type="button" class="pill bike-prof" data-bike-prof="Fast">⚡ Cargo / Direct</button>
+                        <button type="button" class="pill bike-prof" data-bike-prof="Easy">Quietest</button>
+                        <button type="button" class="pill bike-prof active" data-bike-prof="Moderate">Balanced</button>
+                        <button type="button" class="pill bike-prof" data-bike-prof="Fast">Cargo / Direct</button>
                     </div>
                     <div class="pill-row" id="journey-time-row">
                         <button class="pill time active" data-offset="0">Now</button>
@@ -260,8 +261,7 @@
                     <span class="lc-chevron">&#8250;</span>
                 </button>
                 <button class="link-card" id="plan-alerts-link">
-                    <span class="lc-icon green">🕐</span>
-                    <span class="lc-text"><strong>Live updates</strong><br><span class="muted">Real-time delays & disruptions</span></span>
+                    <span class="lc-text"><strong>Live updates</strong><br><span class="muted">Real-time delays &amp; disruptions</span></span>
                     <span class="lc-chevron">›</span>
                 </button>
                 <div class="live-now" id="live-now"></div>
@@ -269,28 +269,34 @@
 
             <!-- ============ NEARBY ============ -->
             <section class="screen" id="screen-nearby">
-                <div class="ed-screen-hero"><h2 class="ed-display">NEARBY</h2><span class="ed-hero-sub">LIVE NOW · STATIONS &amp; MAP</span></div>
-                <div class="area-controls" role="group" aria-label="Nearby area">
-                    <button id="nearby-here" type="button" aria-pressed="false">Near me</button>
-                    <button id="nearby-home" type="button" aria-pressed="true">Home</button>
+                <div class="ed-screen-hero"><h2 class="ed-display">NEARBY DEPARTURES</h2><span class="ed-coral-arc" aria-hidden="true"></span></div>
+                <div class="nearby-top-bar">
+                    <div class="area-controls" role="group" aria-label="Nearby area">
+                        <button id="nearby-here" type="button" aria-pressed="false">Near me</button>
+                        <button id="nearby-home" type="button" aria-pressed="true">Home</button>
+                    </div>
+                    <div class="nearby-view-switch" id="nearby-view-switch" role="tablist" aria-label="Nearby view">
+                        <button type="button" id="nearby-tab-list" role="tab" aria-selected="true" data-nearby-view="list">List</button>
+                        <button type="button" id="nearby-tab-map" role="tab" aria-selected="false" data-nearby-view="map">Map</button>
+                    </div>
                 </div>
                 <p id="nearby-location-status" class="map-source" role="status"></p>
                 <p class="location-privacy">Near me uses this device's location to find TfL stops. Coordinates are sent to TfL, not saved as your home. No background tracking. Nearby coverage is London; walking times are estimates.</p>
                 <!-- Search any station / stop -->
                 <div class="station-search">
-                    <span class="ss-icon">🔍</span>
+                    <span class="ss-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>
                     <input type="text" id="station-search-input" placeholder="Search any station or stop…" autocomplete="off" enterkeyhint="search" autocorrect="off" autocapitalize="none" spellcheck="false">
                     <button class="ri-clear" id="station-search-clear" aria-label="Clear" style="display:none;">&times;</button>
                     <div class="autocomplete-dropdown" id="station-search-dropdown"></div>
                 </div>
 
-                <div class="card map-card" id="map-card">
+                <div class="card map-card" id="map-card" hidden>
                     <div class="nearby-map-heading">
                         <div><span>YOUR LOCAL NETWORK</span><h3 id="nearby-map-centre">Home</h3></div>
                         <div class="map-style-switch" id="map-style-switch" role="group" aria-label="Map style">
                             <button type="button" data-map-style="transit" aria-pressed="true">Transit</button>
-                            <button type="button" data-map-style="bike" aria-pressed="false">🚲 Bike</button>
-                            <button type="button" data-map-style="aerial" aria-pressed="false">🛰️ Aerial</button>
+                            <button type="button" data-map-style="bike" aria-pressed="false">Bike</button>
+                            <button type="button" data-map-style="aerial" aria-pressed="false">Aerial</button>
                         </div>
                     </div>
                     <div id="map" role="region" aria-label="Geographic map of nearby transport"></div>
@@ -300,11 +306,12 @@
 
                 <!-- Saved (favourite) stations -->
                 <div class="section-head" id="fav-stations-head" style="display:none;">
-                    <h3>⭐ Saved stations</h3>
+                    <h3>Saved stations</h3>
                     <span class="updated" id="fav-updated">--</span>
                 </div>
                 <div class="nearby-list" id="fav-stations-list"></div>
 
+                <div class="nearby-list-wrap" id="nearby-list-wrap">
                 <div class="section-head">
                     <h3>Closest transport</h3>
                     <span class="updated" id="nearby-updated">--</span>
@@ -316,10 +323,12 @@
                     <button data-nearby-mode="rail" aria-pressed="false">Rail / DLR</button>
                     <button data-nearby-mode="tram" aria-pressed="false">Tram</button>
                 </div>
+                <div class="nd-table-head" aria-hidden="true"><span>Station</span><span>Destination · Plat · Status / Due</span></div>
                 <div class="nearby-list" id="nearby-now-list">
                     <div class="loading">Finding nearby stations…</div>
                 </div>
                 <p id="nearby-filter-empty" class="map-source" hidden>No stops of this type found in the search radius. Try All or search a station above.</p>
+                </div>
 
                 <div class="section-head">
                     <h3>Live departures</h3>
@@ -330,7 +339,6 @@
                 </div>
 
                 <button class="link-card" id="nearby-alerts-link">
-                    <span class="lc-icon amber">⚠️</span>
                     <span class="lc-text"><strong>Disruptions near you</strong><br><span class="muted">Services affecting your area</span></span>
                     <span class="lc-chevron">›</span>
                 </button>
@@ -338,14 +346,14 @@
 
             <!-- ============ BUSES ============ -->
             <section class="screen" id="screen-buses">
-                <div class="ed-screen-hero"><h2 class="ed-display">BUSES</h2><span class="ed-hero-sub">LIVE ARRIVALS · NEARBY STOPS</span></div>
+                <div class="ed-screen-hero"><h2 class="ed-display">BUSES</h2><span class="ed-coral-arc" aria-hidden="true"></span></div>
                 <div class="area-controls" role="group" aria-label="Buses area">
-                    <button id="buses-here" type="button" aria-pressed="false">◎ Near me</button>
-                    <button id="buses-home" type="button" aria-pressed="true">⌂ Home</button>
+                    <button id="buses-here" type="button" aria-pressed="false">Near me</button>
+                    <button id="buses-home" type="button" aria-pressed="true">Home</button>
                 </div>
                 <p id="buses-location-status" class="map-source" role="status" aria-live="polite"></p>
                 <div class="section-head">
-                    <h3>🚌 Buses near you</h3>
+                    <h3>Buses near you</h3>
                     <span class="updated" id="buses-updated">--</span>
                 </div>
                 <div class="buses-view-toggle" role="group" aria-label="Buses view">
@@ -358,7 +366,7 @@
 
             <!-- ============ LINES ============ -->
             <section class="screen" id="screen-lines">
-                <div class="network-heading"><h2>Lines &amp; network</h2><p>Explore services, stations and connections.</p></div>
+                <div class="network-heading ed-screen-hero"><div><p class="tube-eyebrow">← LINES</p><h2 id="lines-hero-title">Lines &amp; network</h2></div><span class="ed-coral-arc" aria-hidden="true"></span></div>
                 <div id="network-mode-filters" class="network-mode-filters" role="group" aria-label="Transport modes">
                     <button data-network-mode="all" aria-pressed="false">All modes</button>
                     <button data-network-mode="tube" aria-pressed="true">Underground</button>
@@ -413,7 +421,7 @@
             </section>
 
             <section class="screen" id="screen-tube" aria-labelledby="tube-page-title">
-                <div class="tube-page-heading"><div><p class="tube-eyebrow">LONDON UNDERGROUND</p><h2 id="tube-page-title">Tube map</h2></div><button type="button" id="tube-page-status">Line status ›</button></div>
+                <div class="tube-page-heading ed-screen-hero"><div><p class="tube-eyebrow">LONDON UNDERGROUND</p><h2 id="tube-page-title">Tube map</h2></div><button type="button" id="tube-page-status">Line status ›</button><span class="ed-coral-arc" aria-hidden="true"></span></div>
                 <section id="tube-planner-details" class="network-planner-details" aria-label="Quickest Tube connection">
                     <form id="tube-route-form" class="tube-route-form" aria-label="Quickest Tube connection">
                         <h3 class="network-visually-hidden">Quickest Tube connection</h3>
@@ -491,26 +499,40 @@
 
             <!-- ============ SAVED ============ -->
             <section class="screen" id="screen-saved">
-                <div class="ed-screen-hero"><h2 class="ed-display">SAVED</h2><span class="ed-hero-sub">HOME · ROUTES · SETTINGS</span></div>
-                <div class="card">
-                    <h2 class="card-title">Home location</h2>
+                <div class="ed-screen-hero"><h2 class="ed-display">SAVED</h2><span class="ed-coral-arc" aria-hidden="true"></span></div>
+                <div class="saved-seg-tabs" id="saved-seg-tabs" role="tablist" aria-label="Saved sections">
+                    <button type="button" role="tab" aria-selected="true" data-saved-tab="all">All</button>
+                    <button type="button" role="tab" aria-selected="false" data-saved-tab="places">Places</button>
+                    <button type="button" role="tab" aria-selected="false" data-saved-tab="routes">Routes</button>
+                    <button type="button" role="tab" aria-selected="false" data-saved-tab="recent">Recent</button>
+                </div>
+                <div class="ed-saved-section" data-saved-group="places">
+                    <div class="ed-sec-kicker">HOME LOCATION</div>
                     <div class="settings-current">Currently: <strong id="settings-current-label">SE20</strong></div>
                     <div class="settings-input-row">
-                        <input type="text" id="settings-postcode" placeholder="Enter postcode (e.g. E1 6AN)" autocomplete="off">
+                        <input type="text" id="settings-postcode" placeholder="Enter postcode (e.g. SE20)" autocomplete="off">
                         <button class="settings-set-btn" id="settings-set-home">Set</button>
                     </div>
-                    <button class="settings-loc-btn" id="settings-use-location">📍 Use my current location</button>
+                    <button class="settings-loc-btn" id="settings-use-location">Use my current location</button>
                     <button class="settings-reset-btn" id="settings-reset" style="display:none;">↺ Reset to SE20 (Penge)</button>
                     <div class="settings-status" id="settings-status"></div>
+
+                    <div class="section-head"><h3>Saved places</h3></div>
+                    <div class="saved-list" id="saved-places-list"></div>
                 </div>
 
-                <div class="section-head"><h3>Saved places</h3></div>
-                <div class="saved-list" id="saved-places-list"></div>
-                <h3>Saved Tube routes</h3>
-                <div class="saved-list" id="saved-tube-routes"></div>
+                <div class="ed-saved-section" data-saved-group="routes">
+                    <div class="section-head"><h3>Saved Tube routes</h3></div>
+                    <div class="saved-list" id="saved-tube-routes"></div>
+                </div>
 
-                <div class="section-head"><h3>Recent journeys</h3></div>
-                <div class="saved-list" id="saved-recents-list"></div>
+                <div class="ed-saved-section" data-saved-group="recent">
+                    <div class="section-head">
+                        <h3>Recent journeys</h3>
+                        <button type="button" class="ed-clear-btn" id="clear-recents-btn">Clear history</button>
+                    </div>
+                    <div class="saved-list" id="saved-recents-list"></div>
+                </div>
 
                 <div class="weather-mini-card card" id="weather-card">
                     <div class="weather-main">
@@ -531,15 +553,19 @@
                 </div>
 
                 <details class="card settings-disclosure" id="saved-settings-details">
-                    <summary>⚙️ Settings &amp; Android widgets</summary>
+                    <summary>Settings &amp; Android widgets</summary>
                     <div class="settings-disclosure-body">
+                        <div class="settings-motion-row">
+                            <span>Boarding buffer (Nearby catchability)</span>
+                            <button type="button" class="ts-btn" id="buffer-toggle-btn">2 min</button>
+                        </div>
                         <div class="settings-motion-row">
                             <span>Appearance theme</span>
                             <button type="button" class="ts-btn" id="theme-toggle-btn">Editorial Cream</button>
                         </div>
                         <div class="settings-motion-row">
                             <span>Background transit animations</span>
-                            <button type="button" class="ts-btn" id="motion-toggle-btn">Pause</button>
+                            <button type="button" class="ts-btn" id="motion-toggle-btn">On</button>
                         </div>
                         <p id="app-version" class="map-source" role="status">Checking web version…</p>
                         <p class="settings-widgets-note">Android widgets: Next up (2×2), Go home (2×1), My journey (4×2) and Line watch (2×1). Home checks use phone location only when requested.</p>
@@ -583,30 +609,30 @@
         <!-- Pinned train status strip (shown only when a train is pinned) -->
         <div class="pinned-strip" id="pinned-strip" style="display:none;"></div>
 
-        <!-- Bottom nav -->
+        <!-- Bottom nav (bespoke 24px route-line & station-circle icon system) -->
         <nav class="bottom-nav" id="bottom-nav" aria-label="Bottom">
             <button class="bn-btn active" data-screen="plan" aria-current="page">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h6a4 4 0 0 0 4-4V7M16 5h-6a4 4 0 0 0-4 4v8"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="17.5" r="2.7"/><circle cx="17.5" cy="6.5" r="2.7"/><path d="M8.5 15.5l2.2-2.2a2.5 2.5 0 0 1 1.8-.7h.1a2.5 2.5 0 0 0 1.8-.7l1.1-1.1"/></svg>
                 <span>Plan</span>
             </button>
             <button class="bn-btn" data-screen="nearby">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 10.5c0 6.2-7.5 11.2-7.5 11.2s-7.5-5-7.5-11.2a7.5 7.5 0 1 1 15 0z"/><circle cx="12" cy="10.2" r="2.6"/></svg>
                 <span>Nearby</span>
             </button>
             <button class="bn-btn" data-screen="buses">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10M4 16h16M4 16v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2M20 16v2a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-2M6 8h12M7.5 12h.01M16.5 12h.01"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="14" rx="3"/><path d="M4 11h16M7 18v2M17 18v2"/><circle cx="8" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="14.5" r="1" fill="currentColor" stroke="none"/></svg>
                 <span>Buses</span>
             </button>
             <button class="bn-btn" data-screen="tube">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M2 9h20v6H2z" fill="var(--card)"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="12" r="2.3"/><circle cx="12.5" cy="12" r="2.3"/><circle cx="18.5" cy="17.5" r="2.3"/><path d="M7.8 12h2.4M14.2 13.7l2.6 2.3"/><g class="nav-accent"><circle cx="18.5" cy="6.5" r="2.3"/><path d="M14.2 10.3l2.6-2.3"/></g></svg>
                 <span>Tube map</span>
             </button>
             <button class="bn-btn" data-screen="lines">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 11h16M8 19l-2 2M16 19l2 2"/><circle cx="8.5" cy="15" r="0.6" fill="currentColor"/><circle cx="15.5" cy="15" r="0.6" fill="currentColor"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="5.5" cy="6.5" r="2"/><circle cx="18.5" cy="6.5" r="2"/><path d="M7.5 6.5h9"/><g class="nav-accent"><circle cx="5.5" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h9"/></g><circle cx="5.5" cy="17.5" r="2"/><circle cx="18.5" cy="17.5" r="2"/><path d="M7.5 17.5h9"/></svg>
                 <span>Lines</span>
             </button>
             <button class="bn-btn" data-screen="saved">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5z"/><circle cx="12" cy="10" r="2.3"/></svg>
                 <span>Saved</span>
             </button>
         </nav>

@@ -48,7 +48,7 @@ test('buildModeStrip renders walking duration, inline rail platform slot, and co
         ]
     };
     const html = app.buildModeStrip(journey, null, '1');
-    assert.match(html, /🚶 13 min/);
+    assert.match(html, /j-ico-walk[\s\S]*?<\/svg> 13 min/);
     assert.match(html, /Windrush<span class="jp-strip-plat"><b class="rc-plat-badge--usual">P1<\/b><\/span>/);
     assert.match(html, /Jubilee<span class="jp-leg-freq" data-stop-id="940GZZLUCWR" data-line-id="jubilee" data-mode="tube"><\/span>/);
 });
@@ -240,4 +240,49 @@ test('Quick Time Bar, Timeline Scrubber, ambient background motion, and WCAG pau
     assert.match(css, /prefers-reduced-motion:\s*no-preference/);
     assert.match(css, /body\.motion-paused/);
     assert.match(css, /#journey-results-head,\s*#journey-results\s*\{\s*scroll-margin-top:/);
+});
+
+test('_stationCatchability distinguishes Too late, Leave now, and Leave in Xm using configurable boarding buffer', () => {
+    const store = {};
+    const context = {
+        localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
+        document: { addEventListener() {} }
+    };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+
+    // Default buffer = 2 min, walk = 10 min => needed = 12 min
+    assert.equal(app._boardingBuffer(), 2);
+    assert.deepEqual({ ...app._stationCatchability(1, 10) }, { tier: 'too-late', label: 'Too late', catchable: false });
+    assert.deepEqual({ ...app._stationCatchability(11, 10) }, { tier: 'too-late', label: 'Too late', catchable: false });
+    assert.deepEqual({ ...app._stationCatchability(12, 10) }, { tier: 'leave-now', label: 'Leave now', catchable: true });
+    assert.deepEqual({ ...app._stationCatchability(15, 10) }, { tier: 'leave-now', label: 'Leave now', catchable: true });
+    assert.deepEqual({ ...app._stationCatchability(19, 10) }, { tier: 'leave-in', label: 'Leave in 7m', catchable: true });
+
+    // Custom buffer = 0 min, walk = 10 min => 10 min is Leave now, 19 min is Leave in 9m
+    store['pengedash-board-buffer'] = '0';
+    assert.equal(app._boardingBuffer(), 0);
+    assert.equal(app._stationCatchability(10, 10).tier, 'leave-now');
+    assert.equal(app._stationCatchability(19, 10).label, 'Leave in 9m');
+
+    // Custom buffer = 5 min, walk = 10 min => 14 min is Too late, 15 min is Leave now
+    store['pengedash-board-buffer'] = '5';
+    assert.equal(app._stationCatchability(14, 10).tier, 'too-late');
+    assert.equal(app._stationCatchability(15, 10).tier, 'leave-now');
+});
+
+test('_jIcon returns bespoke 24px SVG pictograms and editorial Nearby/Saved/Lines controls exist', () => {
+    const context = { document: { addEventListener() {} } };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+    for (const kind of ['rail', 'tube', 'overground', 'tram', 'bus', 'cargo-bike', 'walk', 'home', 'pin', 'clock', 'route', 'unavailable', 'alert']) {
+        const svg = app._jIcon(kind, 16);
+        assert.match(svg, /^<svg class="j-ico j-ico-[a-z-]+" width="16" height="16" viewBox="0 0 24 24"/);
+    }
+    const html = read('index.html');
+    assert.match(html, /id="nearby-view-switch"/);
+    assert.match(html, /id="saved-seg-tabs"/);
+    assert.match(html, /id="clear-recents-btn"/);
+    assert.match(html, /id="buffer-toggle-btn"/);
+    assert.match(html, /class="ed-coral-arc"/);
 });
