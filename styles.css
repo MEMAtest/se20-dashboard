@@ -2,31 +2,32 @@
    Journey — multi-tab transit app design system
    ============================================================ */
 :root {
-    --bg: #eef1f6;
-    --bg-grad-1: #eef1f6;
-    --bg-grad-2: #e6ebf3;
-    --card: #ffffff;
-    --card-alt: #f2f5f9;
-    --line: #e6eaf0;
-    --line-strong: #d6dce6;
-    --text: #0f1830;
-    --text-2: #475067;
-    --muted: #8b93a7;
-    --blue: #2f6bff;
-    --blue-soft: #eaf0ff;
-    --green: #12a150;
-    --green-soft: #e6f6ec;
-    --amber: #e8870b;
-    --amber-soft: #fcf0dd;
-    --red: #e5484d;
-    --red-soft: #fdecec;
-    --purple: #7c5cff;
-    --purple-soft: #efeaff;
-    --shadow: 0 2px 10px rgba(20,30,60,0.06), 0 1px 3px rgba(20,30,60,0.05);
-    --shadow-lg: 0 10px 30px rgba(20,30,60,0.12);
-    --radius: 18px;
-    --radius-sm: 12px;
-    --maxw: 520px;
+    --bg: #faf6ee;
+    --bg-grad-1: #faf6ee;
+    --bg-grad-2: #f4efe4;
+    --card: #fffdf8;
+    --card-alt: #f3ede0;
+    --line: #d8d1c0;
+    --line-strong: #0b24a8;
+    --text: #0b1b54;
+    --text-2: #3a466b;
+    --muted: #66708c;
+    --blue: #0b24a8;
+    --blue-soft: #e6ebfb;
+    --green: #117a4b;
+    --green-soft: #e2f4ea;
+    --amber: #c86008;
+    --amber-soft: #fdf0de;
+    --red: #ef4e3e;
+    --red-soft: #fdeae6;
+    --purple: #6b38b8;
+    --purple-soft: #efe8fb;
+    --shadow: 0 1px 0 rgba(11,36,168,0.08);
+    --shadow-lg: 0 10px 28px rgba(11,27,84,0.12);
+    --radius: 14px;
+    --radius-sm: 10px;
+    --maxw: 540px;
+    --font-display: 'Barlow Condensed', 'Inter', -apple-system, sans-serif;
 }
 [data-theme="dark"] {
     --bg: #0c1020;
@@ -1999,3 +2000,570 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     letter-spacing: 0.02em;
     text-align: center;
 }
+
+/* ============================================================
+   JOURNEY EDITORIAL STRUCTURAL REDESIGN
+   Cobalt Blue (#0B24A8) + Coral Red (#EF4E3E) + Warm Cream (#FAF6EE)
+   ============================================================ */
+.app-header {
+    border-bottom: 1.5px solid var(--blue);
+    padding: 12px 2px 10px;
+    margin-bottom: 8px;
+}
+.app-title {
+    font-family: var(--font-display);
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    background: none;
+    -webkit-background-clip: initial;
+    background-clip: initial;
+    -webkit-text-fill-color: var(--blue);
+    color: var(--blue);
+}
+[data-theme="dark"] .app-title { -webkit-text-fill-color: #82a8ff; color: #82a8ff; }
+.app-header-right { display: flex; align-items: center; gap: 8px; }
+.header-clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: var(--blue);
+    white-space: nowrap;
+}
+[data-theme="dark"] .header-clock { color: #dce6ff; }
+.hc-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--red); flex-shrink: 0;
+}
+.location-chip {
+    background: transparent;
+    border: 1.5px solid var(--blue);
+    color: var(--blue);
+    font-weight: 800;
+    padding: 3px 10px;
+}
+[data-theme="dark"] .location-chip { border-color: #5b8cff; color: #dbe6ff; }
+.bell-btn {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    width: 38px; height: 38px;
+}
+[data-theme="dark"] .bell-btn { border-color: #364572; color: #dce6ff; }
+
+/* Bold editorial display headings */
+.ed-display,
+#tube-page-title,
+.network-heading h2 {
+    font-family: var(--font-display) !important;
+    font-size: 36px !important;
+    line-height: 0.96 !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.01em !important;
+    text-transform: uppercase;
+    color: var(--blue) !important;
+}
+[data-theme="dark"] .ed-display,
+[data-theme="dark"] #tube-page-title,
+[data-theme="dark"] .network-heading h2 { color: #dbe6ff !important; }
+
+.ed-screen-hero {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0 8px;
+    margin-bottom: 10px;
+    border-bottom: 1.5px solid var(--blue);
+    position: relative;
+}
+.ed-hero-sub {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--red);
+}
+
+/* Compact editorial Plan section (flat poster rules instead of stacked grey blobs) */
+.plan-card {
+    background: transparent;
+    border: 0;
+    border-bottom: 1.5px solid var(--blue);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 6px 0 14px;
+    margin-bottom: 10px;
+}
+.plan-card-head { margin-bottom: 10px; align-items: baseline; }
+.route-input-fields {
+    background: transparent;
+    border: 0;
+    gap: 6px;
+    padding: 0;
+}
+.ri-row {
+    border: 1.5px solid var(--blue);
+    border-radius: 10px;
+    background: var(--card);
+    padding: 8px 10px;
+}
+[data-theme="dark"] .ri-row { border-color: #3a4c82; }
+.ri-divider { display: none; }
+.ri-dot.from { background: var(--blue); }
+.ri-dot.to { background: var(--red); }
+.ri-caption { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); }
+[data-theme="dark"] .ri-caption { color: #82a8ff; }
+.ri-swap {
+    background: var(--card);
+    color: var(--blue);
+    border: 1.5px solid var(--blue);
+    border-radius: 10px;
+    box-shadow: none;
+}
+[data-theme="dark"] .ri-swap { border-color: #5b8cff; color: #dbe6ff; }
+.go-btn {
+    background: var(--blue);
+    color: #fff;
+    border-radius: 10px;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 12px 16px;
+    box-shadow: none;
+}
+.ed-kicker-row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 6px; }
+.ed-kicker {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--blue);
+}
+[data-theme="dark"] .ed-kicker { color: #82a8ff; }
+#journey-quick-picks.quick-chips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 0;
+}
+#journey-quick-picks .chip {
+    background: var(--card);
+    border: 1.5px solid var(--line);
+    border-radius: 9px;
+    padding: 7px 8px;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    color: var(--text);
+    justify-content: flex-start;
+    gap: 5px;
+    min-height: 36px;
+    overflow: hidden;
+}
+#journey-quick-picks .chip .chip-x { margin-left: auto; flex-shrink: 0; }
+.chip-node {
+    width: 9px; height: 9px; border-radius: 50%;
+    border: 2.5px solid var(--blue);
+    background: var(--card);
+    flex-shrink: 0;
+}
+#journey-quick-picks .chip.add {
+    border-style: dashed;
+    border-color: var(--blue);
+    color: var(--blue);
+    justify-content: center;
+}
+
+/* Quick Time Bar: Coral active pill + editorial rules */
+.quick-time-wrap { margin: 8px 0 8px; }
+.qt-pill {
+    border: 1.5px solid var(--line);
+    background: var(--card);
+    color: var(--text);
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+.qt-pill.active {
+    background: var(--red);
+    border-color: var(--red);
+    color: #fff;
+}
+.options-toggle {
+    background: var(--card);
+    border: 1.5px solid var(--blue);
+    border-radius: 10px;
+    color: var(--blue);
+    font-weight: 800;
+    font-size: 12.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 9px 12px;
+    box-shadow: none;
+}
+[data-theme="dark"] .options-toggle { border-color: #3a4c82; color: #dbe6ff; }
+
+/* Compact 1-line Coral Service Alert Strip */
+.plan-fav-alert:not(:empty) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--red-soft);
+    border: 1.5px solid var(--red);
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin: 8px 0 10px;
+    color: #b42318;
+    font-size: 12px;
+}
+[data-theme="dark"] .plan-fav-alert:not(:empty) { color: #fecaca; }
+.pfa-icon { color: var(--red); font-size: 14px; font-weight: 900; flex-shrink: 0; }
+.pfa-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.plan-fav-alert button {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.plan-fav-alert button b { color: var(--blue); font-weight: 800; }
+[data-theme="dark"] .plan-fav-alert button b { color: #fff; }
+.pfa-status { color: var(--red); font-weight: 800; }
+.pfa-sep { color: var(--line); font-weight: 700; }
+.pfa-arrow { color: var(--blue); font-weight: 900; flex-shrink: 0; }
+
+/* Editorial Commute Comparison Card */
+.commute-card {
+    background: transparent;
+    border: 0;
+    border-bottom: 1.5px solid var(--blue);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 6px 0 14px;
+    margin: 4px 0 12px;
+}
+.commute-greeting { color: var(--red); font-weight: 800; letter-spacing: 0.08em; }
+.commute-title {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+    letter-spacing: 0.01em;
+}
+[data-theme="dark"] .commute-title { color: #dbe6ff; }
+.commute-tile {
+    background: var(--card);
+    border: 1.5px solid var(--blue);
+    border-radius: 12px;
+    padding: 10px;
+}
+[data-theme="dark"] .commute-tile { border-color: #3a4c82; }
+.commute-tile.bike { border-color: var(--red); }
+.commute-tile-kicker { color: var(--blue); font-weight: 800; letter-spacing: 0.04em; }
+.commute-tile.bike .commute-tile-kicker { color: var(--red); }
+.commute-tile-main {
+    font-family: var(--font-display);
+    font-size: 32px;
+    line-height: 1;
+    font-weight: 800;
+    color: var(--red);
+    margin: 4px 0 6px;
+}
+.commute-tile.primary .commute-tile-main { color: var(--blue); }
+[data-theme="dark"] .commute-tile.primary .commute-tile-main { color: #82a8ff; }
+
+/* ============================================================
+   ONE STANDARDISED JOURNEY TRACKING LANGUAGE (.j-track)
+   Completed/Active = Solid Cobalt | Next/Walk/Bike = Coral | Remaining = Dashed
+   ============================================================ */
+.j-track {
+    width: 100%;
+    margin: 6px 0 8px;
+}
+.jt-line-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 0;
+    padding: 10px 0 4px;
+}
+.jt-node {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2.5px solid var(--blue);
+    background: var(--card);
+    flex-shrink: 0;
+}
+.j-track.bike .jt-node { border-color: var(--red); }
+.jt-walk-seg {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0.55;
+    min-width: 24px;
+}
+.jt-walk-lbl {
+    position: absolute;
+    top: -15px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--text-2);
+    white-space: nowrap;
+}
+.jt-dots {
+    width: 100%;
+    height: 2.5px;
+    background: repeating-linear-gradient(90deg, var(--blue) 0 3px, transparent 3px 7px);
+}
+.jt-solid {
+    position: relative;
+    flex: 1.3;
+    height: 3.5px;
+    background: var(--blue);
+    border-radius: 999px;
+}
+.j-track.bike .jt-solid { background: var(--red); }
+.jt-veh {
+    position: absolute;
+    top: -13px;
+    left: 50%;
+    transform: translate3d(-50%, 0, 0);
+    font-size: 13px;
+    line-height: 1;
+}
+.jt-mid-stop {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+.jt-stop-lbl {
+    position: absolute;
+    top: 13px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    font-weight: 800;
+    color: var(--blue);
+    text-transform: uppercase;
+    white-space: nowrap;
+    max-width: 82px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.jt-rem {
+    flex: 0.7;
+    height: 2.5px;
+    background: repeating-linear-gradient(90deg, #98a6d8 0 4px, transparent 4px 8px);
+}
+.j-track.bike .jt-rem {
+    background: var(--red);
+    height: 3.5px;
+}
+.jt-labels {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-2);
+}
+.jt-labels span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jt-badge {
+    flex-shrink: 0;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 1px 5px;
+    border-radius: 4px;
+}
+.jt-badge.live { background: var(--green-soft); color: var(--green); }
+.jt-badge.est { background: var(--card-alt); color: var(--text-2); border: 1px solid var(--line); }
+
+/* Editorial Route Cards */
+.route-card {
+    background: var(--card);
+    border: 1.5px solid var(--blue);
+    border-radius: 12px;
+    box-shadow: none;
+}
+[data-theme="dark"] .route-card { border-color: #364572; }
+.route-card.tag-best { border-left: 5px solid var(--red); }
+.route-time .rt-num {
+    font-family: var(--font-display);
+    font-size: 40px;
+    font-weight: 800;
+    color: var(--blue);
+}
+[data-theme="dark"] .route-time .rt-num { color: #82a8ff; }
+
+/* Nearby & Buses Mini Approaching-Vehicle Track */
+.ni-mini-track {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    max-width: 190px;
+    margin: 8px 0 4px;
+}
+.ni-mt-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    border: 2px solid var(--blue); background: var(--card); flex-shrink: 0;
+}
+.ni-mt-dot.end { border-color: var(--red); }
+.ni-mt-bar {
+    position: relative;
+    flex: 1;
+    height: 3px;
+    background: linear-gradient(90deg, var(--blue) 62%, #b5bfe3 62%);
+}
+.ni-mt-veh {
+    position: absolute;
+    top: -12px;
+    left: 58%;
+    font-size: 12px;
+    line-height: 1;
+}
+.ni-next-empty {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: var(--red-soft);
+    color: var(--red);
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+}
+.nearby-item {
+    background: var(--card);
+    border: 0;
+    border-bottom: 1.5px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 12px 6px;
+}
+.ni-name {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+    letter-spacing: 0.01em;
+}
+[data-theme="dark"] .ni-name { color: #dbe6ff; }
+
+/* Buses: Bold Cobalt route square + approaching bus track */
+.bus-line {
+    background: var(--blue) !important;
+    color: #fff !important;
+    border-radius: 6px !important;
+    font-family: var(--font-display);
+    font-size: 22px !important;
+    font-weight: 800;
+    min-width: 52px;
+}
+.bus-dest {
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+    letter-spacing: 0.01em;
+}
+[data-theme="dark"] .bus-dest { color: #dbe6ff; }
+.bus-row {
+    background: var(--card);
+    border: 0;
+    border-bottom: 1.5px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* Lines: Visual 4-node service health schematic */
+.nlr-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.line-health-track {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 112px;
+    height: 16px;
+    margin-top: 2px;
+}
+.lh-rail {
+    position: absolute;
+    left: 4px; right: 4px; top: 50%;
+    height: 3px;
+    transform: translateY(-50%);
+    background: var(--lh-col, var(--blue));
+    border-radius: 999px;
+}
+.lh-node {
+    position: relative;
+    z-index: 1;
+    width: 9px; height: 9px; border-radius: 50%;
+    border: 2.5px solid var(--lh-col, var(--blue));
+    background: var(--card);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: 900; line-height: 1;
+}
+.lh-node.lh-warn,
+.lh-node.lh-bad {
+    width: 15px; height: 15px;
+    border-color: var(--red);
+    background: var(--red);
+    color: #fff;
+}
+
+/* Editorial Bottom Navigation: Solid Cobalt active block on Warm Cream bar */
+.bottom-nav {
+    background: var(--bg);
+    border-top: 1.5px solid var(--blue);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: none;
+}
+[data-theme="dark"] .bottom-nav { background: #0c1020; border-top-color: #2e3c68; }
+.bn-btn {
+    border-radius: 10px;
+    padding: 5px 4px;
+    color: var(--blue);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+[data-theme="dark"] .bn-btn { color: #9ab0e6; }
+.bn-btn.active {
+    background: var(--blue);
+    color: #fff !important;
+}
+.bn-btn.active svg { stroke: #fff; }
+.top-tabs {
+    background: var(--card-alt);
+    border: 1.5px solid var(--blue);
+}
+.top-tab { color: var(--blue); font-weight: 800; text-transform: uppercase; font-size: 12px; letter-spacing: 0.04em; }
+.top-tab.active { background: var(--blue); color: #fff; }

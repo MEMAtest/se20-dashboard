@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#eef1f6" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0c1020" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#faf6ee" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#faf6ee" media="(prefers-color-scheme: dark)">
     <title>Journey — London Transit</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css?journey=20261113b"
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
     <link rel="stylesheet" href="styles.css?v=__JOURNEY_RELEASE__">
@@ -60,13 +60,16 @@
                     <span class="location-pin">📍</span><span id="header-location">SE20</span>
                 </button>
             </div>
-            <button class="bell-btn" id="bell-btn" aria-label="Alerts">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                </svg>
-                <span class="bell-dot" id="bell-dot" style="display:none;"></span>
-            </button>
+            <div class="app-header-right">
+                <div class="header-clock" id="header-clock" aria-label="London time"><span class="hc-dot" aria-hidden="true"></span><span id="header-clock-text">--:--</span></div>
+                <button class="bell-btn" id="bell-btn" aria-label="Alerts">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                    </svg>
+                    <span class="bell-dot" id="bell-dot" style="display:none;"></span>
+                </button>
+            </div>
         </header>
 
         <!-- Segmented top tabs (Alerts now lives on the header 🔔) -->
@@ -85,7 +88,7 @@
                 <!-- Where to card -->
                 <div class="card plan-card">
                     <div class="plan-card-head">
-                        <h2 class="card-title">Where are you going?</h2>
+                        <h2 class="card-title ed-display">WHERE TO?</h2>
                         <span class="mini-weather" id="mini-weather"></span>
                     </div>
                     <div class="route-input">
@@ -135,6 +138,7 @@
                     <p id="origin-status" class="origin-status" role="status" aria-live="polite"></p>
                     <button class="go-btn" id="journey-search-btn">Find routes</button>
                     <!-- quick chips -->
+                    <div class="ed-kicker-row"><span class="ed-kicker">SAVED SHORTCUTS</span></div>
                     <div class="quick-chips" id="journey-quick-picks"></div>
                     <div class="quick-chips recents" id="favourites-list"></div>
                 </div>
@@ -265,6 +269,7 @@
 
             <!-- ============ NEARBY ============ -->
             <section class="screen" id="screen-nearby">
+                <div class="ed-screen-hero"><h2 class="ed-display">NEARBY</h2><span class="ed-hero-sub">LIVE NOW · STATIONS &amp; MAP</span></div>
                 <div class="area-controls" role="group" aria-label="Nearby area">
                     <button id="nearby-here" type="button" aria-pressed="false">Near me</button>
                     <button id="nearby-home" type="button" aria-pressed="true">Home</button>
@@ -485,6 +490,7 @@
 
             <!-- ============ SAVED ============ -->
             <section class="screen" id="screen-saved">
+                <div class="ed-screen-hero"><h2 class="ed-display">SAVED</h2><span class="ed-hero-sub">HOME · ROUTES · SETTINGS</span></div>
                 <div class="card">
                     <h2 class="card-title">Home location</h2>
                     <div class="settings-current">Currently: <strong id="settings-current-label">SE20</strong></div>
@@ -526,6 +532,10 @@
                 <details class="card settings-disclosure" id="saved-settings-details">
                     <summary>⚙️ Settings &amp; Android widgets</summary>
                     <div class="settings-disclosure-body">
+                        <div class="settings-motion-row">
+                            <span>Appearance theme</span>
+                            <button type="button" class="ts-btn" id="theme-toggle-btn">Editorial Cream</button>
+                        </div>
                         <div class="settings-motion-row">
                             <span>Background transit animations</span>
                             <button type="button" class="ts-btn" id="motion-toggle-btn">Pause</button>

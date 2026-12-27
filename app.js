@@ -1160,6 +1160,44 @@ class PengeDash {
         } catch (_) { /* ignore background sync error */ }
     }
 
+    _renderLineHealthSchematic(colour, tone) {
+        const isBad = tone === 'bad';
+        const isWarn = tone === 'warn';
+        const lineCol = isBad ? '#ef4444' : colour || '#0b24a8';
+        const midNode = isBad
+            ? '<span class="lh-node lh-bad" aria-hidden="true">×</span>'
+            : isWarn
+                ? '<span class="lh-node lh-warn" aria-hidden="true">!</span>'
+                : '<span class="lh-node" aria-hidden="true"></span>';
+        return `<span class="line-health-track" style="--lh-col:${lineCol}" aria-hidden="true"><span class="lh-rail"></span><span class="lh-node"></span><span class="lh-node"></span>${midNode}<span class="lh-node"></span></span>`;
+    }
+
+    _renderJourneyTrack({ from = '', mid = '', to = '', mode = 'rail', walkMins = 0, isBike = false, isLive = false } = {}) {
+        const clean = s => this.escapeHtml(String(s || '').replace(/\s+(Underground|Rail|DLR|Overground)\s+Station$/i, '').slice(0, 18));
+        const icon = isBike ? '🚲' : mode === 'bus' ? '🚌' : '🚆';
+        const cls = isBike ? 'j-track bike' : 'j-track transit';
+        const badge = isLive ? '<span class="jt-badge live">LIVE</span>' : '<span class="jt-badge est">EST</span>';
+        const walkHtml = (!isBike && walkMins > 0)
+            ? `<span class="jt-walk-seg"><span class="jt-walk-lbl">🚶 ${walkMins}m</span><span class="jt-dots"></span></span>` : '';
+        const midHtml = mid
+            ? `<span class="jt-mid-stop"><span class="jt-node"></span><span class="jt-stop-lbl">${clean(mid)}</span></span>` : '';
+        return `<div class="${cls}" aria-hidden="true">
+            <div class="jt-line-row">
+                <span class="jt-node start"></span>
+                ${walkHtml}
+                <span class="jt-solid"><span class="jt-veh">${icon}</span></span>
+                ${midHtml}
+                <span class="jt-rem"></span>
+                <span class="jt-node end"></span>
+            </div>
+            <div class="jt-labels">
+                <span>${clean(from)}</span>
+                ${badge}
+                <span>${clean(to)}</span>
+            </div>
+        </div>`;
+    }
+
     _renderPlanFavLineAlert() {
         const box = document.getElementById('plan-fav-alert');
         if (!box) return;
@@ -1169,11 +1207,11 @@ class PengeDash {
             .filter(Boolean)
             .filter(l => ['bad', 'warn'].includes(JourneyNetworkMap.statusSummary(l).tone));
         if (!favIssues.length) { box.innerHTML = ''; return; }
-        box.innerHTML = `<strong>⚠️ Favourite line alert:</strong>${favIssues.map(line => {
+        box.innerHTML = `<span class="pfa-icon" aria-hidden="true">▲</span><div class="pfa-items">${favIssues.map(line => {
             const state = JourneyNetworkMap.statusSummary(line);
             const name = LINE_META[line.id]?.name || line.name;
-            return `<button type="button" data-plan-fav-line="${this.escapeAttr(line.id)}">${this.escapeHtml(name)} · ${this.escapeHtml(state.text)} ›</button>`;
-        }).join('')}`;
+            return `<button type="button" data-plan-fav-line="${this.escapeAttr(line.id)}"><b>${this.escapeHtml(name)}</b> <span class="pfa-status">${this.escapeHtml(state.text)}</span></button>`;
+        }).join('<span class="pfa-sep" aria-hidden="true">|</span>')}</div><span class="pfa-arrow" aria-hidden="true">→</span>`;
         box.querySelectorAll('[data-plan-fav-line]').forEach(btn =>
             btn.addEventListener('click', () => this.openLineDetail(btn.dataset.planFavLine)));
     }
@@ -1325,7 +1363,7 @@ class PengeDash {
                 const colour = JourneyNetworkMap.networkLines.find(([id]) => id === line.id)?.[1] || '#556778';
                 const isFav = favIds.includes(line.id);
                 const name = LINE_META[line.id]?.name || line.name;
-                return `<div class="network-line-item"><button type="button" class="network-line-row" data-line-id="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span><b>${this.escapeHtml(name)}</b><small>${this.escapeHtml(gloss || (state.text === 'Good Service' ? 'No disruption reported by TfL' : 'Check service details'))}</small></span><span class="network-status ${state.tone}">${this.escapeHtml(state.text)}</span><span aria-hidden="true">›</span></button><button type="button" class="network-line-star" data-fav-line="${this.escapeAttr(line.id)}" aria-pressed="${isFav}" aria-label="${isFav ? 'Remove' : 'Save'} ${this.escapeAttr(name)} ${isFav ? 'from' : 'to'} favourite lines">${isFav ? '★' : '☆'}</button></div>`;
+                return `<div class="network-line-item"><button type="button" class="network-line-row" data-line-id="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span class="nlr-main"><b>${this.escapeHtml(name)}</b><small>${this.escapeHtml(gloss || (state.text === 'Good Service' ? 'No disruption reported by TfL' : 'Check service details'))}</small>${this._renderLineHealthSchematic(colour, state.tone)}</span><span class="network-status ${state.tone}">${this.escapeHtml(state.text)}</span><span aria-hidden="true">›</span></button><button type="button" class="network-line-star" data-fav-line="${this.escapeAttr(line.id)}" aria-pressed="${isFav}" aria-label="${isFav ? 'Remove' : 'Save'} ${this.escapeAttr(name)} ${isFav ? 'from' : 'to'} favourite lines">${isFav ? '★' : '☆'}</button></div>`;
             }).join('')}</section>`;
         }).join('') || '<p class="empty-hint">No services in this selection. Tap ☆ on any line to save it, or select another mode.</p>';
         target.querySelectorAll('[data-line-id]').forEach(button => button.addEventListener('click', () => this.openLineDetail(button.dataset.lineId)));
@@ -1750,14 +1788,17 @@ class PengeDash {
                 tagList.push(`<span class="ni-tag crowd ${cr.level}">${label}</span>`);
             }
             const tags = tagList.join('');
-            // Inline next departures (live TfL modes only)
+            // Inline next departures with standardised approaching-train tracker or honest unavailable pill
             let nextHtml = '';
             if (live && st.nextDepartures && st.nextDepartures.length) {
-                nextHtml = '<span class="ni-next">' + st.nextDepartures.slice(0, 2).map(d =>
-                    `<span class="ni-next-row"><span class="ni-next-dest">${d.line ? this.escapeHtml(d.line) + ' → ' : ''}${this.escapeHtml(d.dest)}</span><span class="ni-next-mins ${d.mins <= 3 ? 'urgent' : ''}">${d.mins} min</span></span>`
+                const first = st.nextDepartures[0];
+                const platTxt = first.platform && first.platform !== '-' ? ` · P${this.escapeHtml(String(first.platform))}` : '';
+                const trackBar = `<span class="ni-mini-track" aria-hidden="true"><span class="ni-mt-dot"></span><span class="ni-mt-bar"><span class="ni-mt-veh">🚆</span></span><span class="ni-mt-dot end"></span></span>`;
+                nextHtml = '<span class="ni-next">' + st.nextDepartures.slice(0, 2).map((d, idx) =>
+                    `<span class="ni-next-row"><span class="ni-next-dest">${d.line ? this.escapeHtml(d.line) + ' → ' : ''}${this.escapeHtml(d.dest)}</span><span class="ni-next-mins ${d.mins <= 3 ? 'urgent' : ''}">${d.mins <= 0 ? 'DUE' : `IN ${d.mins} MIN`}${idx === 0 ? platTxt : ''}</span></span>${idx === 0 ? trackBar : ''}`
                 ).join('') + '</span>';
             } else if (live) {
-                nextHtml = '<span class="ni-next-empty">No live predictions received. Check the station board.</span>';
+                nextHtml = '<span class="ni-next-empty">! LIVE TIMES UNAVAILABLE · CHECK BOARD</span>';
             }
             const distLabel = this._formatDistance(st.distance);
             items.push(`
@@ -2068,7 +2109,8 @@ class PengeDash {
         <button class="bus-row catch-${catch_.tier}" data-vehicle="${this.escapeAttr(r.vehicleId)}" data-line="${this.escapeAttr(r.line)}" data-lineid="${this.escapeAttr(r.lineId)}" data-dest="${this.escapeAttr(r.dest)}" data-stopid="${this.escapeAttr(r.stopId)}" data-stopname="${this.escapeAttr(r.stopName)}" data-stopletter="${this.escapeAttr(stopLetter)}" data-dir="${this.escapeAttr(r.direction || '')}">
             <span class="bus-line">${this.escapeHtml(r.line)}</span>
             <span class="bus-mid">
-                <span class="bus-dest">→ ${this.escapeHtml(r.dest)}</span>
+                <span class="bus-dest">${this.escapeHtml(r.dest)}</span>
+                <span class="ni-mini-track bus-mini-track" aria-hidden="true"><span class="ni-mt-dot"></span><span class="ni-mt-bar"><span class="ni-mt-veh">🚌</span></span><span class="ni-mt-dot end"></span></span>
                 ${fromLine}
                 <span class="catch-chip ${catch_.tier}">${catch_.label}</span>
             </span>
@@ -3128,12 +3170,25 @@ class PengeDash {
         }
     }
 
+    _updateHeaderClock() {
+        const el = document.getElementById('header-clock-text');
+        if (!el) return;
+        const now = new Date();
+        const day = now.toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: '2-digit', month: 'short' }).toUpperCase().replace(',', '');
+        const hm = now.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+        el.textContent = `${day} · ${hm}`;
+    }
+
     updateTheme() {
-        const hour = new Date().getHours();
-        const isNight = hour >= 20 || hour < 6; // 8pm to 6am
-        const next = isNight ? 'dark' : 'light';
+        let pref = 'light';
+        try { pref = localStorage.getItem('pengedash-theme-pref') || 'light'; } catch (e) { /* ignore */ }
+        const next = pref === 'dark' ? 'dark' : 'light';
         const changed = document.documentElement.getAttribute('data-theme') !== next;
         document.documentElement.setAttribute('data-theme', next);
+        const btn = document.getElementById('theme-toggle-btn');
+        if (btn) btn.textContent = next === 'dark' ? 'Night Dark' : 'Editorial Cream';
+        this._updateHeaderClock();
+        if (!this._clockInterval) this._clockInterval = setInterval(() => this._updateHeaderClock(), 30000);
         if (changed && this.map && this._nearbyTileLayer) {
             this.map.removeLayer(this._nearbyTileLayer);
             this._nearbyTileLayer = this._createMapTileLayer(this.map);
@@ -3521,10 +3576,17 @@ class PengeDash {
         const offPeakTip = fareWin.waitForOffPeakMins
             ? `<div class="commute-fare-tip">💡 Wait ${fareWin.waitForOffPeakMins} min (${fareWin.nextOffPeakClock}) for off-peak contactless fare</div>` : '';
 
+        const fromShort = dir === 'toHome' ? workName : homeName;
+        const toShort = dir === 'toHome' ? homeName : workName;
+        const transitTrack = typeof this._renderJourneyTrack === 'function'
+            ? this._renderJourneyTrack({ from: fromShort, to: toShort, mode: 'rail', isBike: false, isLive: false }) : '';
+        const bikeTrack = typeof this._renderJourneyTrack === 'function'
+            ? this._renderJourneyTrack({ from: fromShort, to: toShort, mode: 'bike', isBike: true, isLive: false }) : '';
+
         el.innerHTML = `
             <div class="commute-head">
                 <div class="commute-title-wrap">
-                    <span class="commute-greeting">${this.escapeHtml(this._commuteGreeting())} · Your commute</span>
+                    <span class="commute-greeting">${this.escapeHtml(this._commuteGreeting())} · YOUR COMMUTE</span>
                     <span class="commute-title">${this.escapeHtml(routeTitle)}</span>
                 </div>
                 <div class="commute-head-actions">
@@ -3535,13 +3597,15 @@ class PengeDash {
             <div class="commute-verdict ${verdict.cls}">${this.escapeHtml(verdict.text)}</div>
             <div class="commute-grid">
                 <button type="button" class="commute-tile primary" id="commute-open-transit">
-                    <span class="commute-tile-kicker"><span>🚆 Quickest transit</span><span>Routes ›</span></span>
+                    <span class="commute-tile-kicker"><span>🚆 TRANSIT</span><span>Routes ›</span></span>
                     <span class="commute-tile-main">${this.escapeHtml(transitMain)}</span>
+                    ${transitTrack}
                     <span class="commute-tile-sub">${this.escapeHtml(transitSub)}</span>
                 </button>
-                <button type="button" class="commute-tile" id="commute-open-bike">
-                    <span class="commute-tile-kicker"><span>🚲 Cargo bike</span><span>GPX · Map ›</span></span>
+                <button type="button" class="commute-tile bike" id="commute-open-bike">
+                    <span class="commute-tile-kicker"><span>🚲 CARGO BIKE</span><span>GPX · Map ›</span></span>
                     <span class="commute-tile-main">${this.escapeHtml(bikeMain)}</span>
+                    ${bikeTrack}
                     <span class="commute-tile-sub">${this.escapeHtml(bikeSub)}</span>
                 </button>
             </div>
@@ -4693,6 +4757,15 @@ class PengeDash {
             document.querySelector('#journey-time-row .pill[data-offset="0"]')?.click();
         });
 
+        // Theme toggle (Editorial Cream default vs Night Dark)
+        const themeBtn = document.getElementById('theme-toggle-btn');
+        themeBtn?.addEventListener('click', () => {
+            const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            const next = cur === 'dark' ? 'light' : 'dark';
+            try { localStorage.setItem('pengedash-theme-pref', next); } catch (e) { /* ignore */ }
+            this.updateTheme();
+        });
+
         // Background ambient animation Pause / Play toggle (WCAG 2.2.2)
         const motionBtn = document.getElementById('motion-toggle-btn');
         const applyMotionPref = (paused) => {
@@ -5307,7 +5380,7 @@ class PengeDash {
         const container = document.getElementById('journey-quick-picks');
         if (!container) return;
         const chips = this.destinations.map(dest => `
-            <span class="chip" data-destination="${this.escapeAttr(dest)}">${this.escapeHtml(dest)}<button class="chip-x" data-remove="${this.escapeAttr(dest)}" aria-label="Remove">&times;</button></span>`).join('');
+            <span class="chip" data-destination="${this.escapeAttr(dest)}"><span class="chip-node" aria-hidden="true"></span>${this.escapeHtml(dest)}<button class="chip-x" data-remove="${this.escapeAttr(dest)}" aria-label="Remove">&times;</button></span>`).join('');
         container.innerHTML = chips + `<button class="chip add" id="add-dest-chip">+ Add</button>`;
 
         container.querySelectorAll('.chip[data-destination]').forEach(chip => {
@@ -5685,6 +5758,19 @@ class PengeDash {
                 ? `${busLineHint}<div class="route-board">🚉 Board ${boardLineLabel}<b>${this.escapeHtml(board.station)}</b><span class="jp-plat" data-fmt="short" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-station="${this.escapeAttr(board.station)}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}">${initialPlatHtml}</span></div>
                     <div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-line-name="${this.escapeAttr(board.lineName || '')}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`
                 : busLineHint;
+            const originShort = this._activeOriginLabel || (this.journeyOrigin === 'home' ? this.homeLabel() : 'Start');
+            const firstWalkLeg = (journey.legs || []).find(l => l.mode?.id === 'walking');
+            const firstWalkMin = firstWalkLeg ? Math.round(firstWalkLeg.duration || 0) : 0;
+            const visualTrack = typeof this._renderJourneyTrack === 'function'
+                ? this._renderJourneyTrack({
+                    from: originShort,
+                    mid: board?.station || '',
+                    to: destination,
+                    mode: board?.mode === 'bus' ? 'bus' : 'rail',
+                    walkMins: firstWalkMin,
+                    isBike: !!journey.isCargoBike,
+                    isLive: false
+                }) : '';
             return `
                 <div class="route-card ${tag ? tag.cls : ''}" data-index="${index}">
                     ${tag ? `<span class="route-tag">${tag.label}</span>` : ''}
@@ -5695,6 +5781,7 @@ class PengeDash {
                         </div>
                         ${status.label ? `<span class="route-status ${status.cls}">${status.label}</span>` : ''}
                     </div>
+                    ${visualTrack}
                     <div class="route-modes">${this.buildModeStrip(journey, board, usualPlat)}</div>
                     ${cargoBar}
                     ${boardLine}
