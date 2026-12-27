@@ -208,3 +208,36 @@ test('_fetchCargoBikeRoute converts BRouter GeoJSON into a cargo-bike Journey wi
     assert.match(j.cargoMeta.gmapsUrl, /travelmode=bicycling/);
     assert.deepEqual(JSON.parse(j.legs[0].path.lineString), [[51.4053, -0.0566], [51.5051, -0.0209]]);
 });
+
+test('journeyTargetClock supports explicit Tomorrow (dayOffset: 1) and explicit YYYY-MM-DD dates', () => {
+    const JourneyGuidance = require('../journey-guidance.js');
+    // 02:20 AM London time on 2026-12-27:
+    const earlyMorning = Date.parse('2026-12-27T02:20:00Z');
+    // Today 08:00 (dayOffset 0) -> same day 20261227
+    const today8 = JourneyGuidance.journeyTargetClock(earlyMorning, { mode: 'Departing', time: '08:00', dayOffset: 0 });
+    assert.equal(today8.date, '20261227');
+    assert.equal(today8.time, '0800');
+    // Tomorrow 08:00 (dayOffset 1) -> next day 20261228 even though 08:00 > 02:20
+    const tomorrow8 = JourneyGuidance.journeyTargetClock(earlyMorning, { mode: 'Departing', time: '08:00', dayOffset: 1 });
+    assert.equal(tomorrow8.date, '20261228');
+    assert.equal(tomorrow8.time, '0800');
+    assert.equal(tomorrow8.timeIs, 'Departing');
+    // Explicit calendar date + Arriving
+    const explicit = JourneyGuidance.journeyTargetClock(earlyMorning, { mode: 'Arriving', time: '09:30', date: '2026-12-30' });
+    assert.equal(explicit.date, '20261230');
+    assert.equal(explicit.time, '0930');
+    assert.equal(explicit.timeIs, 'Arriving');
+});
+
+test('Quick Time Bar, Timeline Scrubber, ambient background motion, and WCAG pause control exist in HTML/CSS', () => {
+    const html = read('index.html');
+    const css = read('styles.css');
+    assert.match(html, /id="quick-time-bar"/);
+    assert.match(html, /data-qt-day="1" data-qt-time="08:00"/);
+    assert.match(html, /id="time-scrubber-panel"/);
+    assert.match(html, /id="ambient-transit-bg"/);
+    assert.match(html, /id="motion-toggle-btn"/);
+    assert.match(css, /prefers-reduced-motion:\s*no-preference/);
+    assert.match(css, /body\.motion-paused/);
+    assert.match(css, /#journey-results-head,\s*#journey-results\s*\{\s*scroll-margin-top:/);
+});

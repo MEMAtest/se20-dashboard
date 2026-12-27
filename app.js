@@ -4406,13 +4406,77 @@ class PengeDash {
             });
         });
 
-        // Time pills
+        // Time pills + Quick Time Bar + Visual Timeline Scrubber
         this.journeyCustomTime = '';
+        this.journeyDayOffset = null;
+        this.journeyCustomDate = '';
         this.journeyTimeIs = 'Departing';
         const customTimeInput = document.getElementById('journey-custom-time');
         const customTimeClear = document.getElementById('journey-custom-time-clear');
         const departModeBtn = document.getElementById('journey-time-mode-depart');
         const arriveModeBtn = document.getElementById('journey-time-mode-arrive');
+        const scrubberToggle = document.getElementById('qt-scrubber-toggle');
+        const scrubberPanel = document.getElementById('time-scrubber-panel');
+        const tsDateInput = document.getElementById('ts-date-input');
+        const tsExactTime = document.getElementById('ts-exact-time');
+        const tsTrack = document.getElementById('ts-track');
+        const tsFareBadge = document.getElementById('ts-fare-badge');
+
+        const londonParts = (ms) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        }).formatToParts(new Date(ms)).map(p => [p.type, p.value]));
+
+        const defaultCustomTime = () => {
+            const target = new Date(Math.ceil((Date.now() + 30 * 60000) / 900000) * 900000);
+            const parts = londonParts(target.getTime());
+            return `${parts.hour}:${parts.minute}`;
+        };
+
+        const parseMins = (hhmm) => {
+            const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || '').trim());
+            return m ? (Number(m[1]) * 60 + Number(m[2])) : 480;
+        };
+        const formatMins = (total) => {
+            const wrapped = ((total % 1440) + 1440) % 1440;
+            return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`;
+        };
+
+        const renderTimelineScrubber = () => {
+            if (!tsTrack) return;
+            const activeTime = this.journeyCustomTime || defaultCustomTime();
+            const baseMins = Math.round(parseMins(activeTime) / 15) * 15;
+            const stops = [-30, -15, 0, 15, 30].map(delta => {
+                const label = formatMins(baseMins + delta);
+                const isCenter = delta === 0;
+                return `<button type="button" class="ts-stop${isCenter ? ' active' : ''}" data-ts-stop="${label}" aria-pressed="${isCenter}">
+                    <span class="ts-stop-label">${label}</span>
+                    <span class="ts-stop-dot" aria-hidden="true"></span>
+                </button>`;
+            }).join('');
+            tsTrack.innerHTML = `<div class="ts-rail" aria-hidden="true"></div>${stops}`;
+            tsTrack.querySelectorAll('[data-ts-stop]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    this.journeyCustomTime = btn.dataset.tsStop;
+                    if (this.journeyDayOffset === null && !this.journeyCustomDate) this.journeyDayOffset = 0;
+                    syncTimeModeUi();
+                    this._updateOptionsSummary();
+                    this._replanIfActive();
+                });
+            });
+            if (tsExactTime) tsExactTime.value = activeTime;
+            if (tsFareBadge && typeof this._londonFareWindow === 'function') {
+                const clock = JourneyGuidance.journeyTargetClock(Date.now(), {
+                    mode: this.journeyTimeIs, time: activeTime,
+                    dayOffset: this.journeyDayOffset, date: this.journeyCustomDate
+                });
+                const previewDate = new Date(`${clock.date.slice(0, 4)}-${clock.date.slice(4, 6)}-${clock.date.slice(6, 8)}T${clock.time.slice(0, 2)}:${clock.time.slice(2, 4)}:00`);
+                const fw = this._londonFareWindow(previewDate);
+                tsFareBadge.className = `ts-fare-badge ${fw.isPeak ? 'peak' : 'offpeak'}`;
+                tsFareBadge.textContent = fw.isPeak ? 'Peak contactless window' : 'Off-peak contactless fare';
+            }
+        };
+
         const syncTimeModeUi = () => {
             const arriving = this.journeyTimeIs === 'Arriving';
             departModeBtn?.classList.toggle('active', !arriving);
@@ -4420,27 +4484,153 @@ class PengeDash {
             arriveModeBtn?.classList.toggle('active', arriving);
             arriveModeBtn?.setAttribute('aria-pressed', String(arriving));
             if (customTimeClear) customTimeClear.hidden = !this.journeyCustomTime;
-        };
-        const defaultCustomTime = () => {
-            const target = new Date(Math.ceil((Date.now() + 30 * 60000) / 300000) * 300000);
-            const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-                timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-            }).formatToParts(target).map(p => [p.type, p.value]));
-            return `${parts.hour}:${parts.minute}`;
+            if (customTimeInput) customTimeInput.value = this.journeyCustomTime || '';
+            // Sync #journey-time-row pills
+            document.querySelectorAll('#journey-time-row .pill').forEach(p => {
+                p.classList.toggle('active', !this.journeyCustomTime && parseInt(p.dataset.offset, 10) === this.journeyTimeOffset);
+            });
+            // Sync #quick-time-bar pills
+            document.querySelectorAll('#quick-time-bar .qt-pill[data-qt-offset]').forEach(p => {
+                p.classList.toggle('active', !this.journeyCustomTime && parseInt(p.dataset.qtOffset, 10) === this.journeyTimeOffset);
+            });
+            document.querySelectorAll('#quick-time-bar .qt-pill[data-qt-time]').forEach(p => {
+                const match = this.journeyCustomTime === p.dataset.qtTime
+                    && this.journeyDayOffset === parseInt(p.dataset.qtDay, 10)
+                    && !this.journeyCustomDate && !arriving;
+                p.classList.toggle('active', match);
+            });
+            if (scrubberToggle) {
+                const hasCustom = !!this.journeyCustomTime && !document.querySelector('#quick-time-bar .qt-pill[data-qt-time].active');
+                scrubberToggle.classList.toggle('active', hasCustom || (scrubberPanel && !scrubberPanel.hidden));
+                scrubberToggle.textContent = hasCustom ? `🕒 ${this._formatShortTimeLabel()}` : '🕒 Pick time…';
+            }
+            // Sync day & mode buttons inside scrubber
+            document.querySelectorAll('[data-ts-day]').forEach(b => {
+                const d = parseInt(b.dataset.tsDay, 10);
+                b.classList.toggle('active', !this.journeyCustomDate && (this.journeyDayOffset ?? 0) === d);
+            });
+            document.querySelectorAll('[data-ts-mode]').forEach(b => {
+                b.classList.toggle('active', b.dataset.tsMode === this.journeyTimeIs);
+            });
+            if (tsDateInput) tsDateInput.value = this.journeyCustomDate || '';
+            renderTimelineScrubber();
         };
 
         document.querySelectorAll('#journey-time-row .pill').forEach(pill => {
             pill.addEventListener('click', () => {
-                document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.remove('active'));
-                pill.classList.add('active');
                 this.journeyTimeOffset = parseInt(pill.dataset.offset, 10);
                 this.journeyCustomTime = '';
+                this.journeyDayOffset = null;
+                this.journeyCustomDate = '';
                 this.journeyTimeIs = 'Departing';
-                if (customTimeInput) customTimeInput.value = '';
                 syncTimeModeUi();
                 this._updateOptionsSummary();
                 this._replanIfActive();
             });
+        });
+
+        // Quick Time Bar 1-tap presets
+        document.querySelectorAll('#quick-time-bar .qt-pill[data-qt-offset]').forEach(pill => {
+            pill.addEventListener('click', () => {
+                this.journeyTimeOffset = parseInt(pill.dataset.qtOffset, 10);
+                this.journeyCustomTime = '';
+                this.journeyDayOffset = null;
+                this.journeyCustomDate = '';
+                this.journeyTimeIs = 'Departing';
+                if (scrubberPanel) { scrubberPanel.hidden = true; scrubberToggle?.setAttribute('aria-expanded', 'false'); }
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        });
+        document.querySelectorAll('#quick-time-bar .qt-pill[data-qt-time]').forEach(pill => {
+            pill.addEventListener('click', () => {
+                this.journeyTimeOffset = 0;
+                this.journeyCustomTime = pill.dataset.qtTime;
+                this.journeyDayOffset = parseInt(pill.dataset.qtDay, 10);
+                this.journeyCustomDate = '';
+                this.journeyTimeIs = 'Departing';
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        });
+        scrubberToggle?.addEventListener('click', () => {
+            if (!scrubberPanel) return;
+            const willOpen = scrubberPanel.hidden;
+            scrubberPanel.hidden = !willOpen;
+            scrubberToggle.setAttribute('aria-expanded', String(willOpen));
+            if (willOpen && !this.journeyCustomTime) {
+                this.journeyCustomTime = defaultCustomTime();
+                this.journeyDayOffset = 0;
+            }
+            syncTimeModeUi();
+            this._updateOptionsSummary();
+        });
+        document.querySelectorAll('[data-ts-day]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.journeyDayOffset = parseInt(btn.dataset.tsDay, 10);
+                this.journeyCustomDate = '';
+                if (!this.journeyCustomTime) this.journeyCustomTime = this.journeyDayOffset === 1 ? '08:00' : defaultCustomTime();
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        });
+        tsDateInput?.addEventListener('change', () => {
+            const dVal = (tsDateInput.value || '').trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dVal)) {
+                this.journeyCustomDate = dVal;
+                this.journeyDayOffset = null;
+                if (!this.journeyCustomTime) this.journeyCustomTime = '08:30';
+            } else {
+                this.journeyCustomDate = '';
+                this.journeyDayOffset = 0;
+            }
+            syncTimeModeUi();
+            this._updateOptionsSummary();
+            this._replanIfActive();
+        });
+        document.querySelectorAll('[data-ts-mode]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.journeyTimeIs = btn.dataset.tsMode === 'Arriving' ? 'Arriving' : 'Departing';
+                if (!this.journeyCustomTime) this.journeyCustomTime = defaultCustomTime();
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        });
+        const stepScrubber = (deltaMins) => {
+            const cur = parseMins(this.journeyCustomTime || defaultCustomTime());
+            const next = cur + deltaMins;
+            if (next >= 1440) this.journeyDayOffset = (this.journeyDayOffset ?? 0) + 1;
+            else if (next < 0 && (this.journeyDayOffset ?? 0) > 0) this.journeyDayOffset -= 1;
+            this.journeyCustomTime = formatMins(next);
+            if (this.journeyDayOffset === null && !this.journeyCustomDate) this.journeyDayOffset = 0;
+            syncTimeModeUi();
+            this._updateOptionsSummary();
+            this._replanIfActive();
+        };
+        document.getElementById('ts-step-prev')?.addEventListener('click', () => stepScrubber(-15));
+        document.getElementById('ts-step-next')?.addEventListener('click', () => stepScrubber(15));
+        document.querySelectorAll('[data-ts-preset]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.journeyCustomTime = btn.dataset.tsPreset;
+                if (this.journeyDayOffset === null && !this.journeyCustomDate) this.journeyDayOffset = 0;
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            });
+        });
+        tsExactTime?.addEventListener('change', () => {
+            const val = (tsExactTime.value || '').trim();
+            if (/^([01]\d|2[0-3]):([0-5]\d)$/.test(val)) {
+                this.journeyCustomTime = val;
+                if (this.journeyDayOffset === null && !this.journeyCustomDate) this.journeyDayOffset = 0;
+                syncTimeModeUi();
+                this._updateOptionsSummary();
+                this._replanIfActive();
+            }
         });
 
         for (const modeBtn of [departModeBtn, arriveModeBtn]) {
@@ -4450,7 +4640,7 @@ class PengeDash {
                     const fallback = defaultCustomTime();
                     customTimeInput.value = fallback;
                     this.journeyCustomTime = fallback;
-                    document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.remove('active'));
+                    this.journeyDayOffset = 0;
                 }
                 syncTimeModeUi();
                 this._updateOptionsSummary();
@@ -4462,12 +4652,13 @@ class PengeDash {
             const val = (customTimeInput.value || '').trim();
             if (/^([01]\d|2[0-3]):([0-5]\d)$/.test(val)) {
                 this.journeyCustomTime = val;
-                document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.remove('active'));
+                if (this.journeyDayOffset === null && !this.journeyCustomDate) this.journeyDayOffset = 0;
             } else {
                 this.journeyCustomTime = '';
+                this.journeyDayOffset = null;
+                this.journeyCustomDate = '';
                 this.journeyTimeIs = 'Departing';
                 this.journeyTimeOffset = 0;
-                document.querySelectorAll('#journey-time-row .pill').forEach(p => p.classList.toggle('active', p.dataset.offset === '0'));
             }
             syncTimeModeUi();
             this._updateOptionsSummary();
@@ -4477,6 +4668,23 @@ class PengeDash {
         customTimeClear?.addEventListener('click', () => {
             document.querySelector('#journey-time-row .pill[data-offset="0"]')?.click();
         });
+
+        // Background ambient animation Pause / Play toggle (WCAG 2.2.2)
+        const motionBtn = document.getElementById('motion-toggle-btn');
+        const applyMotionPref = (paused) => {
+            document.body?.classList?.toggle('motion-paused', paused);
+            if (motionBtn) motionBtn.textContent = paused ? 'Play' : 'Pause';
+        };
+        try {
+            applyMotionPref(localStorage.getItem('pengedash-bg-motion') === 'paused');
+        } catch (e) { /* ignore */ }
+        motionBtn?.addEventListener('click', () => {
+            const nextPaused = !document.body.classList.contains('motion-paused');
+            applyMotionPref(nextPaused);
+            try { localStorage.setItem('pengedash-bg-motion', nextPaused ? 'paused' : 'playing'); } catch (e) { /* ignore */ }
+        });
+
+        syncTimeModeUi();
 
         const refreshBtn = document.getElementById('journey-refresh-btn');
         refreshBtn?.addEventListener('click', () => {
@@ -4512,6 +4720,26 @@ class PengeDash {
         this._updateOptionsSummary();
     }
 
+    _formatShortTimeLabel() {
+        if (!this.journeyCustomTime) {
+            if (!this.journeyTimeOffset) return 'Now';
+            return this.journeyTimeOffset >= 60 && this.journeyTimeOffset % 60 === 0
+                ? `+${this.journeyTimeOffset / 60}h` : `+${this.journeyTimeOffset}m`;
+        }
+        const prefix = this.journeyTimeIs === 'Arriving' ? 'Arrive' : '';
+        let dayTxt = '';
+        if (this.journeyCustomDate) {
+            const dt = new Date(`${this.journeyCustomDate}T12:00:00`);
+            dayTxt = Number.isNaN(dt.getTime()) ? this.journeyCustomDate
+                : dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+        } else if (this.journeyDayOffset === 1) {
+            dayTxt = 'Tomorrow';
+        } else if (this.journeyDayOffset > 1) {
+            dayTxt = `+${this.journeyDayOffset}d`;
+        }
+        return [prefix, dayTxt, this.journeyCustomTime].filter(Boolean).join(' ');
+    }
+
     // Builds the one-line "⚡ Fastest · Any mode · Now" summary shown on the
     // collapsed Options button, reading whichever pills are currently active.
     _updateOptionsSummary() {
@@ -4521,11 +4749,16 @@ class PengeDash {
         const mode = document.querySelector('#journey-mode-row .pill.active');
         const time = document.querySelector('#journey-time-row .pill.active');
         const timeLabel = this.journeyCustomTime
-            ? `${this.journeyTimeIs === 'Arriving' ? 'Arrive by' : 'Leave'} ${this.journeyCustomTime}`
+            ? this._formatShortTimeLabel()
             : (time ? time.textContent.trim() : 'Now');
         const parts = [pref ? pref.textContent.trim() : '⚡ Fastest', mode ? mode.textContent.trim() : this.journeyModes ? this._modeLabel(this.journeyModes) : 'Any mode', timeLabel];
         if (this.journeyStepFree) parts.push('♿ Step-free');
         el.textContent = parts.join(' · ');
+        const headTitle = document.querySelector('#journey-results-head h3');
+        if (headTitle) {
+            headTitle.textContent = (this.journeyCustomTime || this.journeyTimeOffset)
+                ? `Best routes · ${timeLabel}` : 'Best routes now';
+        }
     }
 
     // Re-annotates the already-rendered route cards against journeyMaxDuration,
@@ -5084,7 +5317,12 @@ class PengeDash {
     appendJourneyParams(url, now = Date.now()) {
         const sep = () => url.includes('?') ? '&' : '?';
         const clock = this.journeyCustomTime
-            ? JourneyGuidance.journeyTargetClock(now, { mode: this.journeyTimeIs, time: this.journeyCustomTime })
+            ? JourneyGuidance.journeyTargetClock(now, {
+                mode: this.journeyTimeIs,
+                time: this.journeyCustomTime,
+                dayOffset: this.journeyDayOffset,
+                date: this.journeyCustomDate
+            })
             : JourneyGuidance.journeyDepartureClock(now, this.journeyTimeOffset);
         url += `${sep()}date=${clock.date}&time=${clock.time}&timeIs=${clock.timeIs}`;
         if (this.journeyModes) url += `${sep()}mode=${this.journeyModes}`;
@@ -5305,7 +5543,7 @@ class PengeDash {
             if (data.journeys && data.journeys.length > 0) {
                 this.displayRouteOptions(data.journeys, destination);
                 updateTime.textContent = this.getTimeAgo(new Date());
-                resultsContainer.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+                (document.getElementById('journey-results-head') || resultsContainer).scrollIntoView?.({ behavior: 'smooth', block: 'start' });
             } else if (hadResults) {
                 // Keep the previous cards on screen — surface the failure without
                 // discarding results the person can still use.
@@ -5911,10 +6149,15 @@ class PengeDash {
                     <span class="jd-od">${this.escapeHtml(fromLabel)} → ${this.escapeHtml(destination)}</span>
                     ${status.label ? `<span class="route-status ${status.cls}">${this.escapeHtml(status.label)}</span>` : ''}
                 </div>
+                <div class="jd-anim-track" aria-hidden="true">
+                    <span class="jd-anim-dot start"></span>
+                    <span class="jd-anim-rail"><span class="jd-anim-train"></span></span>
+                    <span class="jd-anim-dot end"></span>
+                </div>
                 <div class="jd-big">
                     <span class="jd-total">${overview.duration ?? '—'}<span class="u"> min</span></span>
                     <span class="jd-arrive">Planned arrival<b>${arrStr}</b></span>
-                    <span class="jd-arrive">${journey.cargoMeta ? 'Ride & climb' : 'Walk distance'}<b>${journey.cargoMeta ? `${this.escapeHtml(journey.cargoMeta.km)} km · ↑ ${journey.cargoMeta.ascendM}m` : distance}</b></span>
+                    <span class="jd-arrive">${journey.cargoMeta ? 'Ride & climb' : 'Walk distance'}<b>${journey.cargoMeta ? `<span class="nowrap">${this.escapeHtml(journey.cargoMeta.km)} km</span> · <span class="nowrap">↑ ${journey.cargoMeta.ascendM}m</span>` : distance}</b></span>
                 </div>
                 <div class="jd-foot">
                     <span>${travelDate} · ${londonTime(overview.departure)} London time</span>
@@ -6678,8 +6921,50 @@ class PengeDash {
         const backLiveBtn = this._journeyLiveManualOverride
             ? '<button class="live-nav-btn live-back-live" id="live-back-to-live">⦿ Back to live</button>' : '';
 
+        // Visual multi-leg live trip progress strip (inspired by lock-screen live widget)
+        const stopsChain = [];
+        const firstFrom = this._cleanStationLabel?.(segments[0]?.fromName || this._journeyDetailOrigin || 'Start') || (segments[0]?.fromName || 'Start');
+        stopsChain.push(firstFrom);
+        for (const s of segments) {
+            const toLbl = this._cleanStationLabel?.(s.toName || '') || (s.toName || '');
+            if (toLbl && toLbl !== stopsChain[stopsChain.length - 1]) stopsChain.push(toLbl);
+        }
+        const shortStop = (s) => String(s || '').replace(/\s+(Underground|Rail|DLR|Overground)\s+Station$/i, '').slice(0, 18);
+        const trackNodesHtml = segments.map((s, i) => {
+            const done = i < activeIndex;
+            const current = i === activeIndex;
+            const isWalk = s.mode === 'walking' || s.mode === 'walk';
+            const fromLbl = shortStop(s.fromName || (i === 0 ? (this._journeyDetailOrigin || 'Start') : ''));
+            const toLbl = shortStop(s.toName || destination || 'Finish');
+            const showEnd = i === segments.length - 1;
+            return `<div class="lt-seg${done ? ' done' : current ? ' current' : ' upcoming'}${isWalk ? ' walk' : ''}">
+                <span class="lt-node${done ? ' done' : current ? ' current' : ''}" title="${this.escapeAttr(fromLbl)}">${done ? '✓' : ''}</span>
+                <span class="lt-rail">${current ? `<span class="lt-capsule" aria-hidden="true">${isWalk ? '🚶' : (s.mode === 'bus' ? '🚌' : '🚆')}</span>` : ''}</span>
+                ${showEnd ? `<span class="lt-node end" title="${this.escapeAttr(toLbl)}"></span>` : ''}
+            </div>`;
+        }).join('');
+        const lastArrMs = new Date(segments[segments.length - 1]?.arrivalTime || 0).getTime();
+        const etaStr = Number.isFinite(lastArrMs) && lastArrMs > 0
+            ? new Date(lastArrMs).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
+            : '';
+        const isFinalLeg = activeIndex === segments.length - 1;
+        const isWalkLeg = segment.mode === 'walking' || segment.mode === 'walk';
+        const liveActionBanner = isFinalLeg
+            ? `🚶 Get ready to arrive${etaStr ? ` · ETA ${etaStr}` : ''}`
+            : isWalkLeg
+                ? `🚶 Head to ${shortStop(segment.toName || 'next stop')}${etaStr ? ` · ETA ${etaStr}` : ''}`
+                : `${segment.mode === 'bus' ? '🚌' : '🚆'} Board ${this.escapeHtml(segment.lineName || segment.mode || 'service')} at ${this.escapeHtml(shortStop(segment.fromName || 'stop'))}${etaStr ? ` · ETA ${etaStr}` : ''}`;
+
         content.innerHTML = `
             <div class="live-progress">Leg ${activeIndex + 1} of ${segments.length}</div>
+            <div class="live-trip-visual card" aria-label="Live journey progress">
+                <div class="lt-stops-head">
+                    <span>${this.escapeHtml(shortStop(segments[0]?.fromName || this._journeyDetailOrigin || 'Start'))}</span>
+                    <span>${this.escapeHtml(shortStop(segments[segments.length - 1]?.toName || destination || 'Finish'))}</span>
+                </div>
+                <div class="lt-track">${trackNodesHtml}</div>
+                <div class="lt-action-banner">${liveActionBanner}</div>
+            </div>
             ${pinned}
             <div class="live-manual-controls">
                 <button type="button" class="live-nav-btn" id="live-prev-leg" ${activeIndex <= 0 ? 'disabled' : ''}>‹ Previous leg</button>
@@ -7307,6 +7592,7 @@ class PengeDash {
                 <button type="button" class="primary" id="nmp-board">Live board ›</button>
                 <button type="button" id="nmp-route">Route here</button>
             </footer>`;
+        box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
         document.getElementById('nmp-close')?.addEventListener('click', () => {
             this._peekStopId = null;
             this.walkLayer?.clearLayers();

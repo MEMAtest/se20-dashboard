@@ -21,6 +21,29 @@
     <link rel="stylesheet" href="styles.css?v=__JOURNEY_RELEASE__">
 </head>
 <body>
+    <!-- Subtle ambient London transit-track animation layer (compositor-only, reduced-motion & pause-aware) -->
+    <div class="ambient-transit-bg" id="ambient-transit-bg" aria-hidden="true">
+        <svg class="ambient-transit-svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" focusable="false">
+            <g class="amb-tracks" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path class="amb-line amb-line-blue" d="M -60 220 L 280 220 L 420 110 L 820 110 L 980 250 L 1280 250"/>
+                <path class="amb-line amb-line-coral" d="M -40 520 L 210 520 L 390 340 L 760 340 L 940 160 L 1280 160"/>
+                <path class="amb-line amb-line-green" d="M 140 940 L 360 720 L 680 720 L 860 540 L 1280 540"/>
+                <path class="amb-line amb-line-amber" d="M 520 -40 L 520 260 L 680 420 L 680 940"/>
+            </g>
+            <g class="amb-nodes">
+                <circle class="amb-node amb-node-blue" cx="420" cy="110" r="8"/>
+                <circle class="amb-node amb-node-coral" cx="390" cy="340" r="9"/>
+                <circle class="amb-node amb-node-green" cx="680" cy="720" r="8"/>
+                <circle class="amb-node amb-node-amber" cx="520" cy="260" r="7"/>
+                <circle class="amb-node amb-node-blue" cx="940" cy="160" r="8"/>
+            </g>
+            <g class="amb-trains">
+                <rect class="amb-train amb-train-1" x="-16" y="-5" width="32" height="10" rx="5"/>
+                <rect class="amb-train amb-train-2" x="-14" y="-5" width="28" height="10" rx="5"/>
+                <rect class="amb-train amb-train-3" x="-15" y="-5" width="30" height="10" rx="5"/>
+            </g>
+        </svg>
+    </div>
     <div class="app" id="app">
         <div id="app-update-notice" class="app-update-notice" role="status" aria-live="polite" hidden><span id="app-update-message"></span><button id="app-update-button" type="button" hidden>Retry check</button></div>
         <!-- Offline banner -->
@@ -116,6 +139,50 @@
                     <div class="quick-chips recents" id="favourites-list"></div>
                 </div>
 
+                <!-- 1-tap Quick Time Bar + Visual Timeline Scrubber -->
+                <div class="quick-time-wrap" id="quick-time-wrap">
+                    <div class="quick-time-bar" id="quick-time-bar" role="group" aria-label="Quick departure time">
+                        <button type="button" class="qt-pill active" data-qt-offset="0">Now</button>
+                        <button type="button" class="qt-pill" data-qt-offset="30">+30m</button>
+                        <button type="button" class="qt-pill" data-qt-offset="60">+1h</button>
+                        <button type="button" class="qt-pill" data-qt-offset="120">+2h</button>
+                        <button type="button" class="qt-pill" data-qt-day="1" data-qt-time="08:00">Tomorrow 08:00</button>
+                        <button type="button" class="qt-pill" data-qt-day="1" data-qt-time="09:00">Tomorrow 09:00</button>
+                        <button type="button" class="qt-pill qt-custom-toggle" id="qt-scrubber-toggle" aria-expanded="false" aria-controls="time-scrubber-panel">🕒 Pick time…</button>
+                    </div>
+                    <div class="time-scrubber-panel" id="time-scrubber-panel" hidden>
+                        <div class="ts-top-row">
+                            <div class="ts-day-group" role="group" aria-label="Travel day">
+                                <button type="button" class="ts-btn active" data-ts-day="0">Today</button>
+                                <button type="button" class="ts-btn" data-ts-day="1">Tomorrow</button>
+                                <input type="date" id="ts-date-input" class="ts-date-input" aria-label="Pick travel date">
+                            </div>
+                            <div class="ts-mode-group" role="group" aria-label="Leave or arrive">
+                                <button type="button" class="ts-btn active" data-ts-mode="Departing">Leave</button>
+                                <button type="button" class="ts-btn" data-ts-mode="Arriving">Arrive</button>
+                            </div>
+                        </div>
+                        <div class="ts-scrubber-row" aria-label="Departure time timeline">
+                            <button type="button" class="ts-step-btn" id="ts-step-prev" aria-label="15 minutes earlier">‹</button>
+                            <div class="ts-track" id="ts-track"></div>
+                            <button type="button" class="ts-step-btn" id="ts-step-next" aria-label="15 minutes later">›</button>
+                        </div>
+                        <div class="ts-bottom-row">
+                            <div class="ts-presets" role="group" aria-label="Quick time presets">
+                                <button type="button" class="ts-chip" data-ts-preset="07:30">07:30</button>
+                                <button type="button" class="ts-chip" data-ts-preset="08:30">08:30</button>
+                                <button type="button" class="ts-chip" data-ts-preset="09:35">09:35 Off-peak</button>
+                                <button type="button" class="ts-chip" data-ts-preset="17:30">17:30</button>
+                                <button type="button" class="ts-chip" data-ts-preset="19:05">19:05 Off-peak</button>
+                            </div>
+                            <div class="ts-foot-meta">
+                                <span class="ts-fare-badge" id="ts-fare-badge"></span>
+                                <input type="time" id="ts-exact-time" class="ts-exact-time" aria-label="Exact time">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Preference + mode filters (collapsed behind one summary button) -->
                 <button class="options-toggle" id="options-toggle" aria-expanded="false">
                     <span id="options-summary">⚡ Fastest · Any mode · Now</span>
@@ -171,7 +238,7 @@
                 <div class="commute-card" id="commute-card"></div>
 
                 <!-- Route results -->
-                <div class="section-head">
+                <div class="section-head" id="journey-results-head">
                     <h3>Best routes now</h3>
                     <div class="section-head-meta">
                         <button type="button" class="refresh-inline-btn" id="journey-refresh-btn" hidden aria-label="Refresh routes">↻ Refresh</button>
@@ -459,6 +526,10 @@
                 <details class="card settings-disclosure" id="saved-settings-details">
                     <summary>⚙️ Settings &amp; Android widgets</summary>
                     <div class="settings-disclosure-body">
+                        <div class="settings-motion-row">
+                            <span>Background transit animations</span>
+                            <button type="button" class="ts-btn" id="motion-toggle-btn">Pause</button>
+                        </div>
                         <p id="app-version" class="map-source" role="status">Checking web version…</p>
                         <p class="settings-widgets-note">Android widgets: Next up (2×2), Go home (2×1), My journey (4×2) and Line watch (2×1). Home checks use phone location only when requested.</p>
                         <a class="back-link" href="https://github.com/MEMAtest/se20-dashboard/releases/tag/android-v0.3.1" target="_blank" rel="noopener noreferrer">Android companion &amp; widget setup ›</a>

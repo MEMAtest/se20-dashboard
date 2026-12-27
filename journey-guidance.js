@@ -701,7 +701,7 @@
         return { date: `${clock.year}${clock.month}${clock.day}`, time: `${clock.hour}${clock.minute}`, timeIs: 'Departing' };
     }
 
-    function journeyTargetClock(now = Date.now(), { mode = 'Departing', time = '' } = {}) {
+    function journeyTargetClock(now = Date.now(), { mode = 'Departing', time = '', dayOffset = null, date = '' } = {}) {
         const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(time || '').trim());
         if (!match) return journeyDepartureClock(now, 0);
         const [, targetHour, targetMinute] = match;
@@ -714,13 +714,27 @@
         const cur = partsOf(now);
         const curMins = Number(cur.hour) * 60 + Number(cur.minute);
         const targetMins = Number(targetHour) * 60 + Number(targetMinute);
-        let dateParts = cur;
-        if (targetMins <= curMins) {
-            const tomorrow = new Date(Date.UTC(Number(cur.year), Number(cur.month) - 1, Number(cur.day), 12, 0, 0) + 86400000);
-            dateParts = partsOf(tomorrow.getTime());
+
+        // Explicit YYYY-MM-DD or YYYYMMDD date wins when valid.
+        const explicitDate = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(String(date || '').trim());
+        let dateStr;
+        if (explicitDate) {
+            dateStr = `${explicitDate[1]}${explicitDate[2]}${explicitDate[3]}`;
+        } else {
+            let addDays = 0;
+            if (Number.isInteger(dayOffset) && dayOffset >= 0) {
+                addDays = dayOffset;
+                if (addDays === 0 && targetMins <= curMins) addDays = 1;
+            } else if (targetMins <= curMins) {
+                addDays = 1;
+            }
+            const dateParts = addDays > 0
+                ? partsOf(Date.UTC(Number(cur.year), Number(cur.month) - 1, Number(cur.day), 12, 0, 0) + addDays * 86400000)
+                : cur;
+            dateStr = `${dateParts.year}${dateParts.month}${dateParts.day}`;
         }
         return {
-            date: `${dateParts.year}${dateParts.month}${dateParts.day}`,
+            date: dateStr,
             time: `${targetHour}${targetMinute}`,
             timeIs: mode === 'Arriving' ? 'Arriving' : 'Departing'
         };
