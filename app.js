@@ -914,98 +914,78 @@ class PengeDash {
         if (!el) return;
         const now = Date.now();
         const home = this.home || CONFIG.DEFAULT_HOME;
+        const buf = this._boardingBuffer();
         const distMetersFor = (lat, lon) => Math.round(this.calculateDistance(home.lat, home.lon, lat, lon) * 1000);
-        const walkFor = (lat, lon) => Math.max(1, Math.round(distMetersFor(lat, lon) / 80));
+        const rows = [];
 
-        // Next bus: soonest one you can still walk to (from the Buses data).
-        let busHtml = `<div class="ln-row ln-muted">${this._jIcon('bus', 14)} Finding the next bus…</div>`;
+        // 1. Soonest genuinely catchable bus (clears walk + boarding buffer)
         const buses = (typeof this._flattenNearbyBuses === 'function' ? this._flattenNearbyBuses() : [])
-            .filter(b => Number.isFinite(b.mins) && b.mins >= b.walk)
+            .filter(b => Number.isFinite(b.mins) && b.mins >= (b.walk + buf))
             .sort((a, b) => a.mins - b.mins);
         if (buses.length) {
             const b = buses[0];
+            const catch_ = this._stationCatchability(b.mins, b.walk);
             const due = now + b.mins * 60000;
-            busHtml = `<button class="ln-row ln-bus" data-ln-bus="1">
-                <span class="ln-badge bus">${this.escapeHtml(b.line)}</span>
-                <span class="ln-main"><b>→ ${this.escapeHtml(b.dest || '')}</b><small>from ${this.escapeHtml(b.stopName || '')} · ${b.walk} min walk</small></span>
-                <b class="ln-mins" data-due="${due}" data-zero="due">${b.mins <= 0 ? 'due' : b.mins + ' min'}</b>
-            </button>`;
-        } else if (this.busStopData && Object.keys(this.busStopData).length) {
-            busHtml = `<div class="ln-row ln-muted">${this._jIcon('bus', 14)} No buses due nearby right now</div>`;
+            rows.push(`<button type="button" class="ln-compact-row" data-ln-bus="1">
+                <span class="ln-cr-left">
+                    ${this._jIcon('bus', 15)}
+                    <span class="nd-plat">${this.escapeHtml(b.line)}</span>
+                    <span class="ln-cr-text"><b>${this.escapeHtml(b.dest || 'Bus')}</b><small>${this.escapeHtml(b.stopName || '')} · ${b.walk}m walk</small></span>
+                </span>
+                <span class="ln-cr-mid"><span class="nd-catch ${catch_.tier}">${this.escapeHtml(catch_.label)}</span></span>
+                <span class="nd-due ${b.mins <= 3 ? 'urgent' : ''}" data-due="${due}" data-zero="DUE">${b.mins <= 0 ? 'DUE' : `${b.mins} MIN`}</span>
+            </button>`);
         }
 
-        const stationHtml = [...(CONFIG.LIVE_NOW_STATIONS || [])]
-            .sort((a, b) => distMetersFor(a.lat, a.lon) - distMetersFor(b.lat, b.lon))
-            .map(st => {
+        // 2. Top 2 closest genuinely catchable trains (never show unreachable trains on Plan)
+        const sortedStations = [...(CONFIG.LIVE_NOW_STATIONS || [])]
+            .sort((a, b) => distMetersFor(a.lat, a.lon) - distMetersFor(b.lat, b.lon));
+        let railAdded = 0;
+        for (const st of sortedStations) {
+            if (railAdded >= 2) break;
             const board = (this._liveNow || {})[st.crs];
+            if (!board || !TransitData.freshBoard(board, now)) continue;
             const distM = distMetersFor(st.lat, st.lon);
             const walk = Math.max(1, Math.round(distM / 80));
-            const distText = this._formatDistance(distM);
-            let body;
-            if (!board) {
-                body = '<div class="ln-dep ln-muted">Checking live trains…</div>';
-            } else if (!TransitData.freshBoard(board, now)) {
-                body = `<div class="ln-dep ln-muted">${this.escapeHtml(this._noTrainsReason(st, { board, now }))}</div>`;
-            } else {
-                const all = (board.deps || []).map(d => {
-                    const clock = d.exp || d.sched;
-                    const mins = d.expectedArrival ? Math.ceil((Date.parse(d.expectedArrival) - now) / 60000) : this._minutesUntilClock(clock, now);
-                    return Object.assign({}, d, { mins });
-                }).filter(d => d.mins == null || d.mins >= 0);
-                // What the station board says (next two), plus — when neither can
-                // be reached on foot — the first train you can actually make, so a
-                // "due / due" board at a 16-min walk still answers "what can I catch?".
-                const upcoming = all.slice(0, 2);
-                const catchable = d => !d.cancelled && !['no_information', 'delayed_no_estimate'].includes(d.forecastStatus)
-                    && d.mins != null && d.mins >= walk;
-                if (!upcoming.some(catchable)) {
-                    const next = all.slice(2).find(catchable);
-                    if (next) upcoming.push(next);
-                }
-                if (!upcoming.length) {
-                    body = `<div class="ln-dep ln-muted">${this.escapeHtml(this._noTrainsReason(st, { board, checked: true, now }))}</div>`;
-                } else {
-                    body = upcoming.map(d => {
-                        let late = 0;
-                        if (d.exp && d.sched && d.exp !== d.sched) {
-                            late = this._clockMinutes(d.exp) - this._clockMinutes(d.sched);
-                            if (late < -720) late += 1440;
-                        }
-                        const scheduledOnly = d.forecastStatus === 'no_information' || d.forecastStatus === 'delayed_no_estimate';
-                        const status = d.cancelled ? '<span class="ln-status cancelled">Cancelled</span>'
-                            : scheduledOnly ? `<span class="ln-status">${d.delayed ? 'Delayed · no estimate' : 'Scheduled'}</span>`
-                            : late > 0 ? `<span class="ln-status late">+${late}</span>` : '';
-                        const platform = String(d.plat || '').replace(/^Platform\s+/i, '').replace(/\s+Platform$/i, '');
-                        const plat = platform && platform !== '-' ? `<span class="ln-plat">${/^\d+[a-z]?$/i.test(platform) ? 'P' : ''}${this.escapeHtml(platform)}</span>` : '';
-                        const due = d.expectedArrival ? Date.parse(d.expectedArrival) : d.mins != null ? now + d.mins * 60000 : null;
-                        const margin = (!d.cancelled && !scheduledOnly && d.mins != null) ? (d.mins - walk) : null;
-                        const catchPill = margin != null && margin >= 0 && margin <= 20
-                            ? `<span class="ln-catch${margin <= 2 ? ' tight' : ''}">${margin <= 1 ? 'Leave now' : `Leave in ${margin}m`}</span>` : '';
-                        const time = d.cancelled || scheduledOnly ? `<b class="ln-mins muted">${this.escapeHtml(d.sched || '')}</b>`
-                            : `<b class="ln-mins${d.mins != null && d.mins <= walk ? ' tight' : ''}" ${due ? `data-due="${due}" data-zero="due"` : ''}>${d.mins == null ? this.escapeHtml(d.sched || '') : d.mins <= 0 ? 'due' : d.mins + ' min'}</b>`;
-                        return `<div class="ln-dep${d.cancelled ? ' cancelled' : ''}"><span class="ln-dest">${this.escapeHtml(d.dest)}</span>${plat}${catchPill}${status}${time}</div>`;
-                    }).join('');
-                }
-            }
-            const hoverTitle = `${st.name} · ~${walk} min walk · ${distText} away`;
-            return `<button class="ln-station" title="${this.escapeAttr(hoverTitle)}" data-ln-station="${this.escapeAttr(st.id)}" data-ln-name="${this.escapeAttr(st.name)}">
-                <div class="ln-station-head"><b>${this._jIcon('rail', 14)} ${this.escapeHtml(st.name)}</b><small>${walk} min · ${this.escapeHtml(distText)} ›</small></div>
-                ${board?.partial && !board.error ? '<div class="ln-source">TfL services only · National Rail unavailable</div>' : ''}
-                ${TransitData.freshBoard(board, now) && board.provider === 'Trainiac' ? '<div class="ln-source">National Rail via Trainiac</div>' : ''}
-                ${body}
-            </button>`;
-        }).join('');
+            const all = (board.deps || []).map(d => {
+                const clock = d.exp || d.sched;
+                const mins = d.expectedArrival ? Math.ceil((Date.parse(d.expectedArrival) - now) / 60000) : this._minutesUntilClock(clock, now);
+                return Object.assign({}, d, { mins });
+            }).filter(d => !d.cancelled && !['no_information', 'delayed_no_estimate'].includes(d.forecastStatus)
+                && Number.isFinite(d.mins) && this._stationCatchability(d.mins, walk).catchable);
+            if (!all.length) continue;
+            const d = all[0];
+            const catch_ = this._stationCatchability(d.mins, walk);
+            const platform = String(d.plat || '').replace(/^Platform\s+/i, '').replace(/\s+Platform$/i, '');
+            const plat = platform && platform !== '-' ? `<span class="nd-plat">${/^\d+[a-z]?$/i.test(platform) ? 'P' : ''}${this.escapeHtml(platform)}</span>` : '';
+            const due = d.expectedArrival ? Date.parse(d.expectedArrival) : now + d.mins * 60000;
+            rows.push(`<button type="button" class="ln-compact-row" data-ln-station="${this.escapeAttr(st.id)}" data-ln-name="${this.escapeAttr(st.name)}">
+                <span class="ln-cr-left">
+                    ${this._jIcon('rail', 15)}
+                    <span class="ln-cr-text"><b>${this.escapeHtml(st.name)} → ${this.escapeHtml(d.dest)}</b><small>${walk}m walk · ${this.escapeHtml(this._formatDistance(distM))}</small></span>
+                </span>
+                <span class="ln-cr-mid">${plat}<span class="nd-catch ${catch_.tier}">${this.escapeHtml(catch_.label)}</span></span>
+                <span class="nd-due ${d.mins <= 3 ? 'urgent' : ''}" data-due="${due}" data-zero="DUE">${d.mins <= 0 ? 'DUE' : `${d.mins} MIN`}</span>
+            </button>`);
+            railAdded++;
+        }
 
-        el.innerHTML = `<div class="ln-head"><span>Live now</span><small>${this.escapeHtml(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))}</small></div>
-            ${busHtml}
-            <div class="ln-stations">${stationHtml}</div>`;
+        const bodyHtml = rows.length
+            ? `<div class="ln-compact-list">${rows.join('')}</div>`
+            : `<button type="button" class="ln-compact-empty" data-ln-all="1">${this._jIcon('pin', 14)} <span>Check all nearby departures &amp; walk times →</span></button>`;
+
+        el.innerHTML = `<div class="ln-compact-head">
+                <span class="ln-ch-title">${this._jIcon('pin', 14)} NEARBY LIVE UPDATES</span>
+                <button type="button" class="ln-view-all" data-ln-all="1">VIEW ALL →</button>
+            </div>
+            ${bodyHtml}`;
 
         el.querySelectorAll('[data-ln-station]').forEach(btn => btn.addEventListener('click', () => {
             const st = (CONFIG.LIVE_NOW_STATIONS || []).find(s => s.id === btn.dataset.lnStation);
             if (st) this.openLiveNowStation(st);
         }));
-        const busBtn = el.querySelector('[data-ln-bus]');
-        if (busBtn) busBtn.addEventListener('click', () => this.showScreen && this.showScreen('buses'));
+        el.querySelector('[data-ln-bus]')?.addEventListener('click', () => this.showScreen && this.showScreen('buses'));
+        el.querySelectorAll('[data-ln-all]').forEach(btn => btn.addEventListener('click', () => this.showScreen && this.showScreen('nearby')));
     }
 
     // Full board for a Live-now station, straight from Darwin by CRS (TfL's own
