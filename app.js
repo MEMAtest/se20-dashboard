@@ -3361,11 +3361,13 @@ class PengeDash {
         const fLat = +from?.lat, fLon = +from?.lon, tLat = +to?.lat, tLon = +to?.lon;
         if (![fLat, fLon, tLat, tLon].every(Number.isFinite)) return null;
         const safeProf = ['trekking', 'safety', 'fastbike-lowtraffic', 'fastbike'].includes(profile) ? profile : 'trekking';
-        const base = `https://brouter.de/brouter?lonlats=${fLon.toFixed(5)},${fLat.toFixed(5)}|${tLon.toFixed(5)},${tLat.toFixed(5)}&profile=${safeProf}&alternativeidx=0`;
-        try {
-            const res = await fetch(`${base}&format=geojson`, { signal: AbortSignal.timeout(7000) });
-            if (!res.ok) return null;
-            const geo = await res.json();
+        this._cargoRouteCache = this._cargoRouteCache || new Map();
+        const odKey = `${fLat.toFixed(4)},${fLon.toFixed(4)}->${tLat.toFixed(4)},${tLon.toFixed(4)}`;
+        const cacheKey = `${odKey}|${safeProf}`;
+        const hit = this._cargoRouteCache.get(cacheKey);
+        if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.journey;
+
+        const parseGeo = (geo, usedProf, baseUrl) => {
             const feat = geo?.features?.[0];
             const props = feat?.properties || {};
             const coords = feat?.geometry?.coordinates || [];
@@ -3379,15 +3381,15 @@ class PengeDash {
             const startIso = new Date(now + 60_000).toISOString();
             const endIso = new Date(now + (duration + 1) * 60_000).toISOString();
             const leafletPoints = coords.map(c => [c[1], c[0]]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
-            const gpxUrl = `${base}&format=gpx`;
+            const gpxUrl = `${baseUrl}&format=gpx`;
             const gmapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${fLat.toFixed(5)},${fLon.toFixed(5)}&destination=${tLat.toFixed(5)},${tLon.toFixed(5)}&travelmode=bicycling`;
-            const profileLabel = safeProf === 'safety' ? 'Quiet & safe' : safeProf === 'fastbike-lowtraffic' ? 'Direct low-traffic' : 'Low-hill cargo';
+            const profileLabel = usedProf === 'safety' ? 'Quiet & safe' : usedProf === 'fastbike-lowtraffic' ? 'Direct low-traffic' : 'Low-hill cargo';
             return {
                 startDateTime: startIso,
                 arrivalDateTime: endIso,
                 duration,
                 isCargoBike: true,
-                cargoMeta: { km, distM: Math.round(distM), ascendM, profile: safeProf, profileLabel, gpxUrl, gmapsUrl },
+                cargoMeta: { km, distM: Math.round(distM), ascendM, profile: usedProf, profileLabel, gpxUrl, gmapsUrl },
                 legs: [{
                     mode: { id: 'cycle', name: 'Cargo Bike' },
                     duration,
@@ -3399,14 +3401,36 @@ class PengeDash {
                     routeOptions: [{ name: `Cargo bike (${profileLabel})` }],
                     instruction: {
                         summary: `Cycle ${km} km via ${profileLabel.toLowerCase()} route (↑ ${ascendM}m climb, avoids tight barriers & steep hills)`,
-                        detailed: `BRouter ${safeProf} profile: ${km} km · ↑ ${ascendM} m total climb`
+                        detailed: `BRouter ${usedProf} profile: ${km} km · ↑ ${ascendM} m total climb`
                     },
                     path: { lineString: JSON.stringify(leafletPoints) }
                 }]
             };
-        } catch (_) {
-            return null;
+        };
+
+        // Public brouter.de occasionally returns HTTP 400 from its thread-priority-watchdog
+        // under concurrent bursts; retry once after a short backoff and fall back to trekking.
+        const attempts = safeProf === 'trekking' ? ['trekking', 'trekking'] : [safeProf, 'trekking'];
+        for (let i = 0; i < attempts.length; i++) {
+            const prof = attempts[i];
+            const base = `https://brouter.de/brouter?lonlats=${fLon.toFixed(5)},${fLat.toFixed(5)}|${tLon.toFixed(5)},${tLat.toFixed(5)}&profile=${prof}&alternativeidx=0`;
+            try {
+                if (i > 0) await new Promise(r => setTimeout(r, 450));
+                const res = await fetch(`${base}&format=geojson`, { signal: AbortSignal.timeout(7000) });
+                if (!res.ok) continue;
+                const geo = await res.json();
+                const journey = parseGeo(geo, prof, base);
+                if (journey) {
+                    const entry = { at: Date.now(), journey };
+                    this._cargoRouteCache.set(cacheKey, entry);
+                    this._cargoRouteCache.set(`${odKey}|any`, entry);
+                    return journey;
+                }
+            } catch (_) { /* try fallback */ }
         }
+        // Final fallback: reuse any recent cached BRouter route for this exact O-D pair (e.g. Commute Card).
+        const anyHit = this._cargoRouteCache.get(`${odKey}|any`);
+        return (anyHit && Date.now() - anyHit.at < 15 * 60 * 1000) ? anyHit.journey : null;
     }
 
     async _fetchCommuteBriefing(force = false) {
@@ -4502,7 +4526,7 @@ class PengeDash {
             if (scrubberToggle) {
                 const hasCustom = !!this.journeyCustomTime && !document.querySelector('#quick-time-bar .qt-pill[data-qt-time].active');
                 scrubberToggle.classList.toggle('active', hasCustom || (scrubberPanel && !scrubberPanel.hidden));
-                scrubberToggle.textContent = hasCustom ? `🕒 ${this._formatShortTimeLabel()}` : '🕒 Pick time…';
+                scrubberToggle.textContent = hasCustom ? `🕒 ${this._formatShortTimeLabel()}` : '🕒 Pick';
             }
             // Sync day & mode buttons inside scrubber
             document.querySelectorAll('[data-ts-day]').forEach(b => {
@@ -5382,6 +5406,17 @@ class PengeDash {
 
     async planJourney(destination, opts = {}) {
         this.hideAutocomplete();
+        const searchKey = [
+            String(destination || '').trim().toLowerCase(),
+            this.journeyOrigin, this.journeyModes || '', this.journeyPref || '',
+            this.journeyStepFree ? '1' : '0', this.journeyTimeOffset || 0,
+            this.journeyCustomTime || '', this.journeyDayOffset ?? '', this.journeyCustomDate || '',
+            this.journeyTimeIs || '', opts.destParameter || '', opts.originPlace?.label || ''
+        ].join('|');
+        if (this._inFlightJourneyKey === searchKey && this._journeySearchController && !this._journeySearchController.signal.aborted) {
+            return;
+        }
+        this._inFlightJourneyKey = searchKey;
         const revision = this._journeySearchRevision = (this._journeySearchRevision || 0) + 1;
         this._journeySearchController?.abort();
         const controller = this._journeySearchController = new AbortController();
@@ -5576,7 +5611,7 @@ class PengeDash {
                 `;
                 updateTime.textContent = 'Error';
             }
-        } finally { clearTimeout(timer); }
+        } finally { clearTimeout(timer); if (current()) this._inFlightJourneyKey = null; }
     }
 
     displayRouteOptions(journeys, destination, opts = {}) {
@@ -6929,7 +6964,7 @@ class PengeDash {
             const toLbl = this._cleanStationLabel?.(s.toName || '') || (s.toName || '');
             if (toLbl && toLbl !== stopsChain[stopsChain.length - 1]) stopsChain.push(toLbl);
         }
-        const shortStop = (s) => String(s || '').replace(/\s+(Underground|Rail|DLR|Overground)\s+Station$/i, '').slice(0, 18);
+        const shortStop = (s) => String(s || '').replace(/\s+(Underground|Rail|DLR|Overground)\s+Station$/i, '').slice(0, 18).replace(/[,\s]+$/, '');
         const trackNodesHtml = segments.map((s, i) => {
             const done = i < activeIndex;
             const current = i === activeIndex;
