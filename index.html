@@ -455,10 +455,12 @@
                     <div id="tube-selection-summary" class="tube-selection-summary" hidden></div>
                     <div class="tube-page-map-canvas" id="tube-map-canvas">
                         <div id="quick-tube-map" class="tube-schematic" role="region" aria-label="London Underground hand-positioned map"></div>
-                        <button type="button" id="quick-tube-fit">Overview</button>
-                        <button type="button" id="quick-tube-central">Central London</button>
-                        <button type="button" id="quick-tube-route" hidden>My route</button>
-                        <button type="button" id="tube-map-expand" aria-pressed="false">Full screen</button>
+                        <div class="tube-map-toolbar" role="toolbar" aria-label="Tube map view controls">
+                            <button type="button" id="quick-tube-fit">Overview</button>
+                            <button type="button" id="quick-tube-central">Central London</button>
+                            <button type="button" id="quick-tube-route" hidden>My route</button>
+                            <button type="button" id="tube-map-expand" aria-pressed="false">Full screen</button>
+                        </div>
                     </div>
                     <p id="quick-tube-map-status" class="map-source" role="status">Preparing Tube diagram…</p>
                 </div>

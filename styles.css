@@ -3667,3 +3667,373 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     box-shadow: none;
     padding: 10px 2px;
 }
+
+/* ============================================================
+   ADVERSARIAL QA FIXES + MOCKUP A (YOUR ROUTE) & MOCKUP B (LIVE)
+   ============================================================ */
+
+/* P0 #1: Prevent legacy .network-alert-summary span rule from stacking .line-health-track vertically */
+.network-alert-summary .line-health-track,
+.ed-line-row .line-health-track {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    width: 78px !important;
+    height: 16px !important;
+    margin-top: 0 !important;
+    flex-shrink: 0 !important;
+}
+.network-alert-summary .lh-node,
+.ed-line-row .lh-node {
+    display: inline-flex !important;
+    margin-top: 0 !important;
+    flex-shrink: 0 !important;
+}
+.network-alert-summary .lh-rail,
+.network-alert-summary .ed-line-pill,
+.network-alert-summary .ed-line-name,
+.network-alert-summary .ed-line-status,
+.network-alert-summary .ed-line-chev {
+    margin-top: 0 !important;
+}
+.ed-line-name { padding-right: 8px; }
+
+/* P1 #3: Keep Coral quarter-circle arc crisp & clear of Plan weather and Tube status button */
+.ed-coral-arc {
+    width: 54px;
+    height: 54px;
+    right: -16px;
+    top: -16px;
+    z-index: 0;
+}
+.plan-card-head { padding-right: 58px; }
+#mini-weather { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 4px; }
+#screen-tube .tube-page-heading { padding-right: 58px; }
+
+/* P1 #5: Guarantee crisp white text on Royal Cobalt platform pills inside .route-board */
+.route-board b.rc-plat-badge,
+.rc-plat-badge {
+    background: var(--blue) !important;
+    color: #fff !important;
+}
+
+/* P1 #6: Nearby LIST full-width readable destinations on narrow mobile (<= 540px) */
+@media (max-width: 540px) {
+    .nd-table-head {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+    .nd-table-head span:last-child { display: none; }
+    .nearby-item.nd-station-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+        padding: 11px 2px;
+    }
+    .nd-st-col {
+        flex-direction: row;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        border-right: 0;
+        padding-right: 0;
+    }
+    .nd-st-col .ni-name { font-size: 18px; }
+    .nd-st-col .ni-sub { white-space: nowrap; flex-shrink: 0; }
+    .nd-dep-row { padding: 4px 6px; }
+}
+
+/* P2 #10: Keep all 6 bottom-nav labels single-line at 375px */
+.bn-btn { font-size: 9.5px; letter-spacing: 0.01em; padding: 5px 2px; }
+.bn-btn span { white-space: nowrap; }
+
+/* P2 #13–#15: Compact map pins, Buses nowrap, Tube map toolbar below SVG */
+.cm-pin { padding: 3px 6px; font-size: 10px; }
+.cm-pin-name { max-width: 78px; }
+.catch-chip { white-space: nowrap; }
+.tube-map-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+    background: var(--bg);
+    border-top: 1.5px solid var(--blue);
+}
+.tube-map-toolbar button {
+    position: static !important;
+    flex: 1 1 auto;
+    min-height: 34px;
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 4px 8px;
+}
+
+/* Mockup A: YOUR ROUTE 2-row hairline metrics, multi-leg schematic, NEXT SUITABLE Coral row & 3-col footer */
+#screen-journey .jd-hero-title {
+    font-size: 38px;
+    margin: 0 0 4px;
+    padding-right: 54px;
+}
+#screen-journey .jd-od {
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding-right: 0;
+}
+.jd-metrics-row1 {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr 1fr;
+    align-items: center;
+    border-top: 1.5px solid var(--blue);
+    border-bottom: 1px solid var(--line);
+    margin-top: 10px;
+    padding: 8px 0;
+}
+.jd-metrics-row1 > * {
+    padding: 0 8px;
+    border-right: 1px solid var(--line);
+    min-width: 0;
+}
+.jd-metrics-row1 > *:first-child { padding-left: 0; }
+.jd-metrics-row1 > *:last-child { border-right: 0; padding-right: 0; }
+.jd-plan-pill {
+    display: inline-block;
+    border: 1.5px solid var(--blue);
+    color: var(--blue);
+    border-radius: 7px;
+    padding: 3px 7px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+}
+.jd-metrics-row2 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--blue);
+}
+.jd-metrics-row2 > span { display: inline-flex; align-items: center; gap: 4px; }
+.jd-eyebrow-note { font-size: 10.5px; color: var(--text-2); margin-top: 6px; font-weight: 600; }
+.jd-schematic {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    margin-top: 12px;
+    padding: 6px 0 4px;
+    overflow-x: auto;
+}
+.jds-node-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    min-width: 44px;
+    max-width: 72px;
+    text-align: center;
+    flex-shrink: 0;
+}
+.jds-lbl {
+    font-size: 8.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+    line-height: 1.1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    white-space: nowrap;
+}
+.jds-dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 3px solid var(--blue); background: var(--bg);
+}
+.jds-seg {
+    flex: 1;
+    min-width: 46px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding-top: 15px;
+}
+.jds-rail {
+    position: relative;
+    width: 100%;
+    height: 3px;
+    background: var(--blue);
+    border-radius: 999px;
+}
+.jds-seg.walk .jds-rail {
+    background: transparent;
+    border-top: 3px dotted var(--blue);
+    height: 0;
+}
+.jds-seg.bike .jds-rail { background: var(--red); }
+.jds-veh {
+    position: absolute;
+    left: 50%; top: -15px;
+    transform: translateX(-50%);
+    color: var(--blue);
+    background: var(--bg);
+    padding: 0 2px;
+    line-height: 1;
+}
+.jds-seg.bike .jds-veh { color: var(--red); }
+.jds-sub {
+    font-size: 8.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--text-2);
+    text-align: center;
+    white-space: nowrap;
+}
+#screen-journey .guided-departure.next-suitable {
+    background: var(--red-soft);
+    border-left: 3px solid var(--red);
+    border-radius: 7px;
+    padding: 8px;
+    margin: 4px 0;
+}
+.gd-clock { font-family: var(--font-display); font-size: 19px; font-weight: 800; color: var(--blue); }
+#screen-journey .guided-departure.next-suitable .gd-clock { color: var(--red); }
+.gd-dest-name { font-size: 12px; font-weight: 800; text-transform: uppercase; color: var(--text); }
+#screen-journey .guided-departure-time.coral { color: var(--red); }
+.gd-badges { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.gd-next-pill {
+    border: 1.5px solid var(--red);
+    color: var(--red);
+    background: var(--card);
+    border-radius: 6px;
+    padding: 1px 5px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+.jd-map-summary { padding: 4px 12px 12px; }
+.jd-map-sum-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+}
+.jd-ms-mode { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); text-transform: uppercase; }
+.jd-ms-od { color: var(--text-2); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jd-ms-meta { font-weight: 800; color: var(--blue); white-space: nowrap; }
+.jd-map-sum-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 9px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--blue);
+    text-transform: uppercase;
+}
+.jd-map-sum-foot span { display: inline-flex; align-items: center; gap: 4px; }
+.jd-sub-actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    margin-top: 4px;
+}
+.jd-sub-btn {
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    color: var(--blue);
+    padding: 11px 6px;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+}
+.jd-sub-btn:last-child { border-right: 0; }
+
+/* Mockup B: LIVE JOURNEY (ON THE BUS / CHANGE HERE / ON THE TRAIN) */
+.live-hero { padding-bottom: 8px; border-bottom: 1.5px solid var(--blue); margin-bottom: 10px; }
+.live-hero-title { font-size: 40px; margin: 0 0 3px; padding-right: 54px; }
+#screen-journey-live .live-progress { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); }
+.live-split-hero {
+    display: grid;
+    grid-template-columns: 1.25fr 0.95fr;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 0 12px;
+    border-bottom: 1px solid var(--line);
+}
+.lsh-left { display: flex; flex-direction: column; gap: 2px; border-right: 1.5px solid var(--blue); padding-right: 10px; }
+.lsh-kicker { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: var(--blue); }
+.lsh-target { font-family: var(--font-display); font-size: 28px; font-weight: 800; line-height: 1.02; color: var(--blue); text-transform: uppercase; }
+[data-theme="dark"] .lsh-target { color: #dbe6ff; }
+.lsh-right { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.lsh-count { font-family: var(--font-display); font-size: 36px; font-weight: 800; line-height: 0.95; color: var(--red); }
+.lsh-eta { font-size: 11px; font-weight: 800; color: var(--blue); letter-spacing: 0.04em; }
+.live-eta-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 10px;
+}
+.live-eta-strip > div { display: flex; flex-direction: column; gap: 2px; }
+.live-eta-strip > div:first-child { border-right: 1px solid var(--line); padding-right: 10px; }
+.live-eta-strip > div:last-child { padding-left: 12px; }
+.les-k { font-size: 10px; font-weight: 800; letter-spacing: 0.07em; color: var(--text-2); }
+.les-v { font-family: var(--font-display); font-size: 24px; font-weight: 800; color: var(--blue); line-height: 1.05; }
+.live-primary-cta { margin: 0 0 12px; }
+.live-stops-progress { margin-bottom: 12px; }
+.lsp-row { display: flex; align-items: center; gap: 10px; padding: 10px 0 4px; }
+.lsp-rail {
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.lsp-rail::before {
+    content: '';
+    position: absolute;
+    left: 6px; right: 6px; top: 50%;
+    height: 3px;
+    background: var(--blue);
+    transform: translateY(-50%);
+}
+.lsp-dot {
+    position: relative; z-index: 1;
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 2.5px solid var(--blue);
+    background: var(--bg);
+}
+.lsp-dot.done { background: var(--blue); }
+.lsp-dot.active { width: 15px; height: 15px; border-width: 3px; border-color: var(--red); background: var(--bg); }
+.lsp-count { font-size: 11px; font-weight: 800; color: var(--blue); white-space: nowrap; }

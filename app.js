@@ -257,7 +257,7 @@ class PengeDash {
         if (this._navigatingFromPop) {
             window.scrollTo({ top: this._scrollPositions[name] || 0, behavior: 'auto' });
         } else {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo(0, 0);
         }
 
         // Push a real history entry so device/browser Back steps through screens
@@ -276,10 +276,6 @@ class PengeDash {
         if (name === 'buses') {
             this.renderBusesScreen();
             this.updateNearbyLocationUI();
-            const freshGps = !!this.home?.isCurrentLocation && Date.now() - (this._nearbyPositionAt || 0) < 120000;
-            if (!freshGps && !this._busesPreferHome && navigator.geolocation) {
-                this.locateMe({ navigate: false });
-            }
         }
         if (name === 'tube') this._openTubePage();
         if (name === 'saved') this.renderSavedTubeRoutes();
@@ -869,7 +865,9 @@ class PengeDash {
             busHtml = `<div class="ln-row ln-muted">${this._jIcon('bus', 14)} No buses due nearby right now</div>`;
         }
 
-        const stationHtml = (CONFIG.LIVE_NOW_STATIONS || []).map(st => {
+        const stationHtml = [...(CONFIG.LIVE_NOW_STATIONS || [])]
+            .sort((a, b) => distMetersFor(a.lat, a.lon) - distMetersFor(b.lat, b.lon))
+            .map(st => {
             const board = (this._liveNow || {})[st.crs];
             const distM = distMetersFor(st.lat, st.lon);
             const walk = Math.max(1, Math.round(distM / 80));
@@ -1178,14 +1176,27 @@ class PengeDash {
     async _enableLineDisruptionAlerts() {
         const ids = (this._favLineIds || []).slice(0, 20);
         if (!ids.length) { this._toast?.('Star at least one line first to enable alerts.'); return; }
+        const enableInApp = (msg) => {
+            this._lineAlertsOn = true;
+            try { localStorage.setItem('pengedash-line-alerts', '1'); } catch (_) {}
+            this._renderNetworkLines();
+            this._toast?.(msg);
+        };
         if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-            this._toast?.('Push notifications aren’t supported on this browser.'); return;
+            enableInApp('In-app favourite-line delay alerts enabled.');
+            return;
         }
         try {
             const meta = await fetch(`${CONFIG.DARWIN_API_URL}/api/push/vapid`, { cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(r => r.json());
-            if (!meta || !meta.enabled || !meta.publicKey) { this._toast?.('Push alerts aren’t available yet.'); return; }
+            if (!meta || !meta.enabled || !meta.publicKey) {
+                enableInApp('In-app favourite-line delay alerts enabled.');
+                return;
+            }
             const perm = await Notification.requestPermission();
-            if (perm !== 'granted') { this._toast?.('Allow notifications to get favourite-line delay alerts.'); return; }
+            if (perm !== 'granted') {
+                enableInApp('In-app favourite-line delay alerts enabled (browser push blocked).');
+                return;
+            }
             const reg = await navigator.serviceWorker.ready;
             const sub = await reg.pushManager.getSubscription()
                 || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: this._vapidToBytes(meta.publicKey) });
@@ -1194,12 +1205,14 @@ class PengeDash {
                 body: JSON.stringify({ subscription: sub, lineIds: ids }),
                 signal: AbortSignal.timeout(6000)
             });
-            if (!res.ok) { this._toast?.('Could not enable favourite-line alerts.'); return; }
-            this._lineAlertsOn = true;
-            try { localStorage.setItem('pengedash-line-alerts', '1'); } catch (_) {}
-            this._renderNetworkLines();
-            this._toast?.(`🔔 You’ll be alerted if ${ids.length === 1 ? 'your saved line has' : 'any saved line has'} delays.`);
-        } catch (_) { this._toast?.('Could not enable favourite-line alerts.'); }
+            if (!res.ok) {
+                enableInApp('In-app favourite-line delay alerts enabled.');
+                return;
+            }
+            enableInApp(`Delay alerts enabled for ${ids.length === 1 ? 'your saved line' : `${ids.length} saved lines`}.`);
+        } catch (_) {
+            enableInApp('In-app favourite-line delay alerts enabled.');
+        }
     }
 
     async _disableLineDisruptionAlerts() {
@@ -1217,7 +1230,7 @@ class PengeDash {
         this._lineAlertsOn = false;
         try { localStorage.removeItem('pengedash-line-alerts'); } catch (_) {}
         this._renderNetworkLines();
-        this._toast?.('🔕 Favourite-line delay alerts turned off.');
+        this._toast?.('Favourite-line delay alerts turned off.');
     }
 
     async _syncLineDisruptionAlerts() {
@@ -2079,11 +2092,11 @@ class PengeDash {
         const mid = Math.floor(gaps.length / 2);
         const every = gaps.length % 2 ? gaps[mid] : Math.round((gaps[mid - 1] + gaps[mid]) / 2);
         if (every <= 0) return null;
-        let label, icon = '🔄';
+        let label, icon = '';
         if (every <= 6) label = `Turn up & go — about every ${every} min`;
         else if (every <= 12) label = `Frequent · about every ${every} min`;
         else if (every <= 30) label = `About every ${every} min`;
-        else { label = `About every ${every} min · check times`; icon = '🕐'; }
+        else { label = `About every ${every} min · check times`; }
         return { everyMin: every, label, icon };
     }
 
@@ -3390,11 +3403,12 @@ class PengeDash {
         detail.addEventListener('click', (e) => {
             if (e.target === detail) this.closeDetailModal();
         });
-        document.addEventListener('keydown', (e) => {
+        window.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape') return;
             if (modal.classList.contains('active')) this.closeModal();
             if (detail.classList.contains('active')) this.closeDetailModal();
-        });
+            if (document.getElementById('bus-track-modal')?.classList.contains('active')) this.closeBusTracker();
+        }, true);
     }
 
     openDetailModal(title, bodyHtml) {
@@ -3608,7 +3622,7 @@ class PengeDash {
             });
             const transitSteps = (bestTransit?.legs || [])
                 .filter(l => l.mode?.id !== 'walking' || (l.duration || 0) >= 3)
-                .map(l => l.mode?.id === 'walking' ? `🚶 ${l.duration}m` : (l.routeOptions?.[0]?.name || l.mode?.id || ''))
+                .map(l => l.mode?.id === 'walking' ? `Walk ${l.duration}m` : (l.routeOptions?.[0]?.name || l.mode?.id || ''))
                 .filter(Boolean).slice(0, 4).join(' › ');
             const arrClock = bestTransit?.arrivalDateTime
                 ? new Date(bestTransit.arrivalDateTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -3681,7 +3695,7 @@ class PengeDash {
                 </div>
                 <div class="commute-head-actions">
                     <button type="button" class="commute-swap-btn" id="commute-flip-dir" aria-label="Switch commute direction">⇄ ${dir === 'toHome' ? 'To work' : 'To home'}</button>
-                    <button type="button" class="commute-edit" id="commute-edit-work" aria-label="Change work location">✎</button>
+                    <button type="button" class="commute-edit" id="commute-edit-work" aria-label="Change work location">Edit</button>
                 </div>
             </div>
             <div class="commute-verdict ${verdict.cls}">${this.escapeHtml(verdict.text)}</div>
@@ -4414,7 +4428,7 @@ class PengeDash {
         if (!disruptions || disruptions.length === 0) {
             container.innerHTML = `
                 <div class="traffic-clear">
-                    <span class="traffic-icon">✅</span>
+                    <span class="traffic-icon">${this._jIcon('route', 15)}</span>
                     <span>No major disruptions nearby</span>
                 </div>
             `;
@@ -4449,13 +4463,7 @@ class PengeDash {
     }
 
     getDisruptionIcon(category) {
-        if (!category) return '⚠️';
-        const c = category.toLowerCase();
-        if (c.includes('works')) return '🚧';
-        if (c.includes('collision') || c.includes('accident')) return '💥';
-        if (c.includes('closure')) return '🚫';
-        if (c.includes('event')) return '🎭';
-        return '🚗';
+        return this._jIcon('alert', 14);
     }
 
     // ==================== JOURNEY PLANNER (CityMapper-style) ====================
@@ -5111,14 +5119,14 @@ class PengeDash {
         const dropdown = document.getElementById('autocomplete-dropdown');
         if (!dropdown) return;
 
-        const modeIcons = {
-            'tube': '🚇', 'bus': '🚌', 'national-rail': '🚂',
-            'overground': '🚆', 'dlr': '🚈', 'elizabeth-line': '🟣'
+        const modeKinds = {
+            'tube': 'tube', 'bus': 'bus', 'national-rail': 'rail',
+            'overground': 'overground', 'dlr': 'dlr', 'elizabeth-line': 'elizabeth', 'tram': 'tram'
         };
 
         dropdown.innerHTML = results.map(result => {
             const modes = (result.modes || [])
-                .map(m => modeIcons[m] || '')
+                .map(m => modeKinds[m] ? this._jIcon(modeKinds[m], 13) : '')
                 .filter(Boolean)
                 .join(' ');
             const endpoint = /^\d{1,12}$/.test(String(result.icsId || '')) ? String(result.icsId)
@@ -5519,6 +5527,7 @@ class PengeDash {
         container.querySelectorAll('.chip[data-destination]').forEach(chip => {
             chip.addEventListener('click', (e) => {
                 if (e.target.closest('.chip-x')) return;
+                this._selectedDestination = null;
                 const input = document.getElementById('destination-input');
                 input.value = chip.dataset.destination;
                 const clr = document.getElementById('destination-clear'); if (clr) clr.style.display = 'flex';
@@ -5580,8 +5589,6 @@ class PengeDash {
     // "London Victoria", "London Bridge", "King's Cross") directly to their TfL
     // ICS/interchange ID so TfL Journey Planner doesn't return 17 unrelated places.
     _resolveCanonicalLondonStation(text) {
-        const datasets = globalThis.JourneyTubeNetwork?.datasets;
-        if (!Array.isArray(datasets) || !datasets.length) return null;
         const norm = s => String(s || '').toLowerCase()
             .replace(/\b(underground|rail|railway|overground|dlr|elizabeth line|station)\b/g, ' ')
             .replace(/['’.]/g, '')
@@ -5605,6 +5612,28 @@ class PengeDash {
             'kings cross st pancras': 'kings cross & st pancras international'
         };
         if (aliases[q]) q = aliases[q];
+        const builtinHubs = {
+            'canary wharf': '1000038',
+            'victoria': '1000248',
+            'london bridge': '1000139',
+            'waterloo': '1000254',
+            'liverpool street': '1000138',
+            'kings cross & st pancras international': '1000129',
+            'paddington': '1000174',
+            'euston': '1000077',
+            'bank': '1000013',
+            'oxford circus': '1000173',
+            'charing cross': '1000045',
+            'stratford': '1000226',
+            'croydon': '1001106',
+            'east croydon': '1001106',
+            'bromley south': '1001046',
+            'clapham junction': '1001071',
+            'orpington': '1001219'
+        };
+        if (builtinHubs[q]) return builtinHubs[q];
+        const datasets = (globalThis.JourneyTubeNetwork || (typeof window !== 'undefined' ? window.JourneyTubeNetwork : null))?.datasets;
+        if (!Array.isArray(datasets) || !datasets.length) return null;
         const stations = datasets.flatMap(line => line.data?.stations || []);
         const exact = stations.find(s => norm(s.name) === q && /^\d{1,12}$/.test(String(s.icsId || '')));
         return exact ? String(exact.icsId) : null;
@@ -5759,8 +5788,12 @@ class PengeDash {
                     const exactStart = qNorm && (name.startsWith(qNorm) || name.startsWith(`london ${qNorm}`));
                     return (isRail ? 2 : 0) + (exactStart ? 1 : 0);
                 };
-                const options = data.toLocationDisambiguation.disambiguationOptions.filter(o => typeof o.parameterValue === 'string' && o.parameterValue.length <= 200)
-                    .sort((a, b) => stationScore(b) - stationScore(a)).slice(0, 6);
+                const options = data.toLocationDisambiguation.disambiguationOptions.filter(o => {
+                    const pv = String(o?.parameterValue || '').trim();
+                    const cn = String(o?.place?.commonName || '').trim();
+                    return pv.length > 0 && pv.length <= 200 && !/^[\s,]+$/.test(pv) && (cn.length > 0 && !/^[\s,]+$/.test(cn));
+                }).sort((a, b) => stationScore(b) - stationScore(a)).slice(0, 6);
+                if (!options.length) throw new Error(`Couldn't find "${destination}". Try picking a station from suggestions.`);
                 resultsContainer.classList.remove('jp-loading-overlay');
                 resultsContainer.innerHTML = '<h3>Which destination?</h3><p class="origin-note">Choose the exact place. We will not guess the first match.</p><div class="origin-candidates">' + options.map((o, i) => `<button type="button" data-destination-choice="${i}">${this.escapeHtml(o.place?.commonName || o.parameterValue)}</button>`).join('') + '</div>';
                 resultsContainer.querySelectorAll('[data-destination-choice]').forEach(b => b.addEventListener('click', () => {
@@ -6414,37 +6447,67 @@ class PengeDash {
                 ${gmapsBikeUrl ? `<a class="cargo-export-btn" href="${this.escapeAttr(gmapsBikeUrl)}" target="_blank" rel="noopener noreferrer">↗ Google Maps (Bike)</a>` : ''}
             </div>` : '';
 
-        const boardLeg = this._boardingLeg(journey);
-        const firstWalk = (legs || []).find(l => l.mode?.id === 'walking');
-        const jdTrack = typeof this._renderJourneyTrack === 'function'
-            ? this._renderJourneyTrack({
-                from: fromLabel,
-                mid: isBikeRoute ? '' : (boardLeg?.station || ''),
-                to: destination,
-                mode: boardLeg?.mode === 'bus' ? 'bus' : 'rail',
-                walkMins: firstWalk ? Math.round(firstWalk.duration || 0) : 0,
-                isBike: isBikeRoute,
-                isLive: false
-            }) : '';
+        const shortStopLbl = s => String(s || '').replace(/\s+(Rail|Railway|Underground|Overground|DLR)\s+Station$/i, '').replace(/\s+Station$/i, '').trim();
+        const multiLegStrip = (() => {
+            const pts = [];
+            const items = [];
+            legs.forEach((l, i) => {
+                const m = l.mode?.id || 'walking';
+                const dur = Math.round(l.duration || 0);
+                const fromNm = shortStopLbl(i === 0 ? fromLabel : (l.departurePoint?.commonName || ''));
+                const toNm = shortStopLbl(i === legs.length - 1 ? destination : (l.arrivalPoint?.commonName || ''));
+                if (i === 0) pts.push(fromNm);
+                const label = m === 'walking' ? `Walk ${dur}m`
+                    : m === 'cycle' ? `Bike ${dur}m`
+                    : `${l.routeOptions?.[0]?.name || this._modeLabel(m)} ${dur}m`;
+                items.push({ mode: m, label, toNm });
+            });
+            if (!items.length) return '';
+            return `<div class="jd-schematic" aria-hidden="true">
+                <div class="jds-node-col"><span class="jds-lbl">${this.escapeHtml(pts[0] || fromLabel)}</span><span class="jds-dot"></span></div>
+                ${items.map(it => {
+                    const isW = it.mode === 'walking';
+                    const isB = it.mode === 'cycle';
+                    const ico = isW ? '' : `<span class="jds-veh">${this._jIcon(isB ? 'cargo-bike' : it.mode === 'bus' ? 'bus' : 'rail', 13)}</span>`;
+                    return `<div class="jds-seg${isW ? ' walk' : ''}${isB ? ' bike' : ''}"><span class="jds-rail">${ico}</span><span class="jds-sub">${this.escapeHtml(it.label)}</span></div>
+                    <div class="jds-node-col"><span class="jds-lbl">${this.escapeHtml(it.toNm)}</span><span class="jds-dot"></span></div>`;
+                }).join('')}
+            </div>`;
+        })();
+        const mapSummaryRows = legs.map(l => {
+            const m = l.mode?.id || 'walking';
+            const dur = Math.round(l.duration || 0);
+            const ico = this._jIcon(m === 'walking' ? 'walk' : m === 'cycle' ? 'cargo-bike' : m === 'bus' ? 'bus' : m === 'tube' ? 'tube' : 'rail', 14);
+            const kindLbl = m === 'walking' ? 'WALK' : m === 'cycle' ? 'BIKE' : m === 'bus' ? `BUS ${l.routeOptions?.[0]?.name || ''}` : (l.routeOptions?.[0]?.name || 'TRAIN').toUpperCase();
+            const fromNm = shortStopLbl(l.departurePoint?.commonName || fromLabel);
+            const toNm = shortStopLbl(l.arrivalPoint?.commonName || destination);
+            const stopsCnt = Array.isArray(l.path?.stopPoints) && l.path.stopPoints.length ? ` · ${l.path.stopPoints.length} stops` : '';
+            const distBit = m === 'walking' && Number.isFinite(l.distance) && l.distance > 0 ? ` · ${Math.round(l.distance)} m` : stopsCnt;
+            return `<div class="jd-map-sum-row"><span class="jd-ms-mode">${ico} <b>${this.escapeHtml(kindLbl)}</b></span><span class="jd-ms-od">${this.escapeHtml(fromNm)} → ${this.escapeHtml(toNm)}</span><span class="jd-ms-meta">${dur} min${this.escapeHtml(distBit)}</span></div>`;
+        }).join('');
+        const depClockStr = londonTime(overview.departure);
 
         content.innerHTML = `
             <div class="jd-summary ed-screen-hero">
                 <span class="ed-coral-arc" aria-hidden="true"></span>
-                <div class="jd-eyebrow">YOUR ROUTE <span>${journey.isCargoBike ? 'Cargo bike · low-hill (BRouter)' : 'Planned itinerary'}</span></div>
+                <h2 class="ed-display jd-hero-title">YOUR ROUTE</h2>
                 <div class="jd-route">
-                    <span class="jd-od">${this.escapeHtml(fromLabel)} → ${this.escapeHtml(destination)}</span>
+                    <span class="jd-od">${this._jIcon('pin', 15)} ${this.escapeHtml(fromLabel)} → ${this.escapeHtml(destination)}</span>
                     ${status.label ? `<span class="route-status ${status.cls}">${this.escapeHtml(status.label)}</span>` : ''}
                 </div>
-                ${jdTrack}
-                <div class="jd-big">
+                <div class="jd-metrics-row1">
+                    <span class="jd-plan-pill">${journey.isCargoBike ? 'CARGO BIKE' : 'PLANNED'}</span>
                     <span class="jd-total">${overview.duration ?? '—'}<span class="u"> MIN</span></span>
-                    <span class="jd-arrive">Planned arrival<b>${arrStr}</b></span>
-                    <span class="jd-arrive">${journey.cargoMeta ? 'Ride & climb' : 'Walk distance'}<b>${journey.cargoMeta ? `<span class="nowrap">${this.escapeHtml(journey.cargoMeta.km)} km</span> · <span class="nowrap">↑ ${journey.cargoMeta.ascendM}m</span>` : distance}</b></span>
+                    <span class="jd-arrive">ARRIVE<b>${arrStr}</b></span>
+                    <span class="jd-arrive">${journey.isCargoBike ? 'CLIMB' : `${detailFareWin.label.toUpperCase()}`}<b>${journey.cargoMeta ? `↑ ${journey.cargoMeta.ascendM}m` : (journey.isCargoBike ? 'FREE' : fare)}</b></span>
                 </div>
-                <div class="jd-foot">
-                    <span>${travelDate} · ${londonTime(overview.departure)} London time</span>
-                    <span>Fare ${journey.isCargoBike ? 'Free' : `${fare} (${detailFareWin.label})`}</span><span>${walkTotal === null ? 'Walking time unavailable' : `${walkTotal} min walk`}</span><span>${serviceCount} service${serviceCount === 1 ? '' : 's'}</span>
+                <div class="jd-metrics-row2">
+                    <span>${this._jIcon(journey.cargoMeta ? 'cargo-bike' : 'walk', 14)} ${journey.cargoMeta ? `${this.escapeHtml(journey.cargoMeta.km)} km` : `${distance} walk`}</span>
+                    <span>${this._jIcon('rail', 14)} ${serviceCount} service${serviceCount === 1 ? '' : 's'}</span>
+                    <span>DEPART <b>${this.escapeHtml(depClockStr)}</b></span>
                 </div>
+                <div class="jd-eyebrow-note">${journey.isCargoBike ? 'Cargo bike · low-hill (BRouter)' : 'Planned itinerary'} · ${travelDate} London time</div>
+                ${multiLegStrip}
                 ${cargoExportHtml}
             </div>
             ${insights.join('')}
@@ -6456,18 +6519,24 @@ class PengeDash {
                 <div id="jd-map" class="jd-map" aria-label="Planned route and numbered stops"></div>
                 <div class="jd-map-footer"><button type="button" id="jd-map-fit">Fit whole route</button><span>Dashed lines: walking or approximate connections. Not vehicle tracking.</span></div>
                 <p id="jd-map-status" role="status" class="origin-note"></p>
+                <div class="jd-map-summary">
+                    <div class="ed-sec-kicker">ITINERARY SUMMARY</div>
+                    ${mapSummaryRows}
+                    <div class="jd-map-sum-foot"><span>${this._jIcon('clock', 13)} TOTAL <b>${overview.duration ?? '—'} MIN</b></span><span>ARRIVE <b>${arrStr}</b></span><span><b>${journey.isCargoBike ? 'FREE' : `${fare} ${detailFareWin.label}`}</b></span></div>
+                </div>
             </section>
             <section id="jd-itinerary">
-            <div class="section-head"><h3>Your journey</h3></div>
-            <p class="jd-flow-hint">Numbered steps show the planned order, not completed travel. Check the matched live departures below and station displays before boarding.</p>
+            <p class="jd-flow-hint">Numbered steps show the planned order, not completed travel. Check matched live departures and station displays before boarding.</p>
             <div class="journey-live-announcement" id="journey-live-announcement" role="status" aria-live="polite" aria-atomic="true"></div>
             <div class="timeline journey-guidance">${steps}</div>
             </section>
             <div class="jd-actions">
                 <button type="button" class="jd-act primary" id="jd-start-live">${this._jIcon('route', 16)} Start journey →</button>
-                <button type="button" class="jd-act" id="jd-return">${this._jIcon('swap', 15)} Return</button>
-                <button type="button" class="jd-act" id="jd-share">${this._jIcon('share', 15)} Share</button>
-                <button type="button" class="jd-act jd-act--wide" id="jd-save">${this._jIcon('bookmark', 15)} Save route</button>
+                <div class="jd-sub-actions">
+                    <button type="button" class="jd-sub-btn" id="jd-return">${this._jIcon('swap', 14)} Return</button>
+                    <button type="button" class="jd-sub-btn" id="jd-share">${this._jIcon('share', 14)} Share</button>
+                    <button type="button" class="jd-sub-btn" id="jd-save">${this._jIcon('bookmark', 14)} Save</button>
+                </div>
             </div>
             <span id="jd-share-status" class="journey-live-announcement" role="status" aria-live="polite"></span>`;
 
@@ -7107,11 +7176,13 @@ class PengeDash {
             const pClean = String(row.platform || '').replace(/^Platform\s+/i, '').trim();
             const platBadge = segment.mode !== 'bus' && pClean && pClean !== '-'
                 ? `<span class="nd-plat">${/^\d+[a-z]?$/i.test(pClean) ? 'P' : ''}${this.escapeHtml(pClean)}</span>` : '';
-            return `<div class="guided-departure${row.works ? ' suitable' : ''}">
-            <span class="guided-departure-main"><b>${row.works ? (i === 0 ? 'Next suitable' : 'Works for this journey') : this.escapeHtml(row.line || 'Other service')}</b><span class="gd-dest-row"><span>${this.escapeHtml(row.destination)}</span>${platBadge}</span></span>
-            <span class="guided-departure-time">${row.cancelled ? 'Cancelled' : row.forecastStatus === 'delayed_no_estimate' ? 'Delayed · no estimate'
-                : row.forecastStatus === 'no_information' ? 'Scheduled' : row.mins == null ? '' : row.mins <= 0 ? 'DUE' : `${row.mins} MIN`}<small>${this.escapeHtml(row.scheduled)}</small></span>
-            ${row.vehicleId && segment.mode === 'bus' ? `<button class="journey-track-bus" data-vehicle="${this.escapeAttr(row.vehicleId)}" data-line="${this.escapeAttr(row.line || segment.lines?.[0]?.name || '')}" data-lineid="${this.escapeAttr(row.lineId || '')}" data-dest="${this.escapeAttr(row.destination || '')}" data-stop="${this.escapeAttr(segment.departureStopId || '')}" aria-label="Track this bus">Track</button>` : ''}
+            const isFirstSuitable = row.works && i === 0;
+            const timeLabel = row.cancelled ? 'Cancelled' : row.forecastStatus === 'delayed_no_estimate' ? 'Delayed · no estimate'
+                : row.forecastStatus === 'no_information' ? 'Scheduled' : row.mins == null ? '' : row.mins <= 0 ? 'DUE' : `IN ${row.mins} MIN`;
+            return `<div class="guided-departure${row.works ? ' suitable' : ''}${isFirstSuitable ? ' next-suitable' : ''}">
+            <span class="guided-departure-main"><span class="gd-dest-row">${this._jIcon(segment.mode === 'bus' ? 'bus' : 'rail', 14)}<b class="gd-clock">${this.escapeHtml(row.scheduled || '')}</b><span class="gd-dest-name">${this.escapeHtml(row.destination)}</span></span></span>
+            <span class="guided-departure-time${isFirstSuitable ? ' coral' : ''}">${this.escapeHtml(timeLabel)}</span>
+            <span class="gd-badges">${platBadge}${isFirstSuitable ? '<span class="gd-next-pill">NEXT SUITABLE</span>' : ''}${row.vehicleId && segment.mode === 'bus' ? `<button class="journey-track-bus" data-vehicle="${this.escapeAttr(row.vehicleId)}" data-line="${this.escapeAttr(row.line || segment.lines?.[0]?.name || '')}" data-lineid="${this.escapeAttr(row.lineId || '')}" data-dest="${this.escapeAttr(row.destination || '')}" data-stop="${this.escapeAttr(segment.departureStopId || '')}" aria-label="Track this bus">Track</button>` : ''}</span>
         </div>`;
         };
         const fallback = `<p class="scheduled-fallback"><b>Scheduled ${this.escapeHtml(this._departureClock(segment.departureTime))}</b><span>No suitable live departure is available yet.</span></p>`;
@@ -7239,20 +7310,67 @@ class PengeDash {
             ? new Date(lastArrMs).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
             : '';
         const isFinalLeg = activeIndex === segments.length - 1;
-        const isWalkLeg = segment.mode === 'walking' || segment.mode === 'walk';
-        const liveActionBanner = isFinalLeg
-            ? `${this._jIcon('walk', 15)} Get ready to arrive${etaStr ? ` · ETA ${etaStr}` : ''}`
-            : isWalkLeg
-                ? `${this._jIcon('walk', 15)} Head to ${shortStop(segment.toName || 'next stop')}${etaStr ? ` · ETA ${etaStr}` : ''}`
-                : `${this._jIcon(segment.mode === 'bus' ? 'bus' : 'rail', 15)} Board ${this.escapeHtml(segment.lineName || segment.mode || 'service')} at ${this.escapeHtml(shortStop(segment.fromName || 'stop'))}${etaStr ? ` · ETA ${etaStr}` : ''}`;
+        const isWalkLeg = segment.mode === 'walking' || segment.mode === 'walk' || segment.kind === 'walk';
+        const isChangeWalk = isWalkLeg && activeIndex > 0 && activeIndex < segments.length - 1;
+        const liveHeroTitle = isChangeWalk ? 'CHANGE HERE'
+            : isWalkLeg ? 'WALKING'
+            : segment.mode === 'bus' ? 'ON THE BUS'
+            : 'ON THE TRAIN';
+        const arrSegMs = Date.parse(segment.arrivalTime || '');
+        const depSegMs = Date.parse(segment.departureTime || '');
+        const minsLeft = Number.isFinite(arrSegMs) ? Math.max(0, Math.round((arrSegMs - now) / 60000))
+            : Math.round(segment.durationMinutes || 0);
+        const heroKicker = isChangeWalk ? 'INTERCHANGE' : isFinalLeg ? 'NEXT ACTION' : isWalkLeg ? 'WALK TO' : 'NEXT STOP';
+        const heroTarget = isFinalLeg
+            ? `GET OFF AT ${shortStop(segment.toName || destination || 'DESTINATION')}`
+            : shortStop(segment.toName || destination || 'NEXT STOP');
+        const heroCount = minsLeft > 90 && Number.isFinite(depSegMs)
+            ? this._departureClock(segment.departureTime)
+            : (minsLeft <= 0 ? 'DUE NOW' : `IN ${minsLeft} MIN`);
+        const totalJourneyMins = (() => {
+            const s0 = Date.parse(segments[0]?.departureTime || '');
+            return Number.isFinite(s0) && Number.isFinite(lastArrMs) && lastArrMs > s0
+                ? `${Math.round((lastArrMs - s0) / 60000)} MIN` : '';
+        })();
+        const totalStops = Number.isFinite(+segment.stopCount) && +segment.stopCount > 0 ? Math.round(+segment.stopCount) : 0;
+        const remStops = totalStops && helper && typeof helper.stopsRemaining === 'function'
+            ? helper.stopsRemaining(segment, now) : totalStops;
+        const doneStops = totalStops ? Math.max(0, Math.min(totalStops, totalStops - (Number.isFinite(remStops) ? remStops : 0))) : 0;
+        const stopDotsHtml = totalStops && !isWalkLeg
+            ? `<div class="live-stops-progress">
+                <div class="ed-sec-kicker">${segment.mode === 'bus' ? 'BUS STOP TRACKING' : 'TRAIN PROGRESS'} — ${totalStops} STOP${totalStops === 1 ? '' : 'S'}</div>
+                <div class="lsp-row">
+                    <div class="lsp-rail">${Array.from({ length: Math.min(totalStops, 8) }, (_, idx) => {
+                        const threshold = Math.round((doneStops / totalStops) * Math.min(totalStops, 8));
+                        const cls = idx < threshold ? 'done' : idx === threshold ? 'active' : '';
+                        return `<span class="lsp-dot ${cls}"></span>`;
+                    }).join('')}</div>
+                    <span class="lsp-count">${doneStops} / ${totalStops} STOPS</span>
+                </div>
+            </div>` : '';
+        const primaryCtaLabel = isFinalLeg
+            ? `END TRACKING →`
+            : isChangeWalk
+                ? `BOARD NEXT SERVICE →`
+                : `GET OFF AT ${shortStop(segment.toName || 'NEXT STOP')} →`;
 
         content.innerHTML = `
-            <div class="ed-screen-hero">
+            <div class="ed-screen-hero live-hero">
                 <div>
-                    <div class="live-progress">LIVE TRIP · LEG ${activeIndex + 1} OF ${segments.length}</div>
-                    <h2 class="ed-display">${this.escapeHtml(shortStop(destination || segments[segments.length - 1]?.toName || 'JOURNEY'))}</h2>
+                    <h2 class="ed-display live-hero-title">${liveHeroTitle}</h2>
+                    <div class="live-progress">${this._jIcon('locate', 13)} LIVE — ESTIMATED SCHEDULE POSITION · LEG ${activeIndex + 1} OF ${segments.length}</div>
                 </div>
                 <span class="ed-coral-arc" aria-hidden="true"></span>
+            </div>
+            <div class="live-split-hero">
+                <div class="lsh-left">
+                    <span class="lsh-kicker">${heroKicker}</span>
+                    <span class="lsh-target">${this.escapeHtml(heroTarget)}</span>
+                </div>
+                <div class="lsh-right">
+                    <span class="lsh-count">${this.escapeHtml(heroCount)}</span>
+                    ${etaStr ? `<span class="lsh-eta">ARRIVE ${this.escapeHtml(etaStr)}</span>` : ''}
+                </div>
             </div>
             <div class="live-trip-visual" aria-label="Live journey progress">
                 <div class="lt-stops-head">
@@ -7260,8 +7378,13 @@ class PengeDash {
                     <span>${this.escapeHtml(shortStop(destination || segments[segments.length - 1]?.toName || 'Finish'))}</span>
                 </div>
                 <div class="lt-track">${trackNodesHtml}</div>
-                <div class="lt-action-banner">${liveActionBanner}</div>
             </div>
+            <div class="live-eta-strip">
+                <div><span class="les-k">DESTINATION ETA</span><b class="les-v">${this.escapeHtml(etaStr || '—')}</b></div>
+                <div><span class="les-k">${totalJourneyMins ? 'TOTAL JOURNEY' : 'CURRENT LEG'}</span><b class="les-v">${this.escapeHtml(totalJourneyMins || `${Math.round(segment.durationMinutes || 0)} MIN`)}</b></div>
+            </div>
+            <button type="button" class="ed-full-cta live-primary-cta" id="live-primary-cta">${this._jIcon(isWalkLeg ? 'walk' : segment.mode === 'bus' ? 'bus' : 'rail', 16)} ${this.escapeHtml(primaryCtaLabel)}</button>
+            ${stopDotsHtml}
             ${pinned}
             <div class="live-manual-controls">
                 <button type="button" class="live-nav-btn" id="live-prev-leg" ${activeIndex <= 0 ? 'disabled' : ''}>‹ Previous leg</button>
@@ -7273,6 +7396,16 @@ class PengeDash {
             </div>
             <span id="live-share-status" class="journey-live-announcement" role="status" aria-live="polite"></span>
             <div class="live-legs">${legs}</div>`;
+
+        document.getElementById('live-primary-cta')?.addEventListener('click', () => {
+            if (isFinalLeg) {
+                this.showScreen('journey');
+            } else {
+                this._journeyLiveManualIndex = Math.min(segments.length - 1, activeIndex + 1);
+                this._journeyLiveManualOverride = true;
+                this._renderLiveJourneyScreen();
+            }
+        });
 
         const prev = document.getElementById('live-prev-leg');
         const next = document.getElementById('live-next-leg');
@@ -8007,6 +8140,7 @@ class PengeDash {
                 className: 'cm-map-tooltip'
             });
             m.on('click', () => {
+                m.closeTooltip();
                 this._showNearbyMapPeek(item);
                 this.map.panTo([+item.lat, +item.lon], { animate: true });
                 this.updateMap({ refit: false });
