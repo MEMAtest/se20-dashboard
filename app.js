@@ -753,8 +753,9 @@ class PengeDash {
         const crs = String(st?.crs || '').toUpperCase();
         const id = String(st?.id || '');
         const name = String(st?.name || '');
-        const isBirkbeck = crs === 'BIK' || id === '910GBIRKBCK' || /\bbirkbeck\b/i.test(name);
-        if (isBirkbeck && weekday === 'Sun') {
+        const isTramOnly = /tram/i.test(name) || ((st?.modes || []).length === 1 && st.modes[0] === 'tram');
+        const isBirkbeckRail = !isTramOnly && (crs === 'BIK' || id === '910GBIRKBCK' || /\bbirkbeck\b/i.test(name));
+        if (isBirkbeckRail && weekday === 'Sun') {
             return 'No trains running today (Mon–Sat rail service)';
         }
         const lateNight = hour >= 23 || hour < 5;
@@ -776,7 +777,7 @@ class PengeDash {
         const key = `${(+lat).toFixed(4)},${(+lon).toFixed(4)}`;
         if (this._streetGeoCache.has(key)) return this._streetGeoCache.get(key);
         try {
-            const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent((+lat).toFixed(6))}&lon=${encodeURIComponent((+lon).toFixed(6))}&zoom=17`;
+            const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent((+lat).toFixed(6))}&lon=${encodeURIComponent((+lon).toFixed(6))}&zoom=18`;
             const res = await fetch(url, { signal: AbortSignal.timeout(3500), headers: { Accept: 'application/json' } });
             if (!res.ok) return null;
             const data = await res.json();
