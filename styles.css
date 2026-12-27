@@ -1742,22 +1742,20 @@ body.motion-paused .jd-anim-train { animation-play-state: paused !important; }
 .quick-time-wrap { margin: 10px 0 10px; }
 .quick-time-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    overflow-x: auto;
-    padding: 2px 1px 4px;
-    scrollbar-width: none;
+    padding: 2px 0 4px;
 }
-.quick-time-bar::-webkit-scrollbar { display: none; }
 .qt-pill {
     flex: 0 0 auto;
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--text);
     border-radius: 999px;
-    padding: 7px 12px;
+    padding: 6px 10px;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
