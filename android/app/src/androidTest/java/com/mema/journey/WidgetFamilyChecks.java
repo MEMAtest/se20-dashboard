@@ -64,8 +64,8 @@ final class WidgetFamilyChecks {
         long now=Instant.parse("2026-11-15T08:42:00Z").toEpochMilli();
         try {
             require(original.getSystemService(AppWidgetManager.class).getInstalledProviders().stream().filter(p -> p.provider.getPackageName().equals(original.getPackageName())).count()==5,"five distinct native providers");
-            Bitmap sheet=Bitmap.createBitmap(1080,1760,Bitmap.Config.ARGB_8888); Canvas canvas=new Canvas(sheet); canvas.drawColor(0xffe9ecf6);
-            Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG); paint.setColor(0xff11182c); paint.setTextSize(21); canvas.drawText("JOURNEY / IMPLEMENTED NATIVE WIDGETS",20,30,paint); paint.setTextSize(14);
+            Bitmap sheet=Bitmap.createBitmap(1080,1760,Bitmap.Config.ARGB_8888); Canvas canvas=new Canvas(sheet); canvas.drawColor(0xfff2ece0);
+            Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG); paint.setColor(0xff0b24a8); paint.setTextSize(21); canvas.drawText("JOURNEY / IMPLEMENTED NATIVE WIDGETS",20,30,paint); paint.setTextSize(14);
             canvas.drawText("Fixture data. Minimum / standard / wide. Not a launcher screenshot.",20,53,paint);
             int y=75;
             for(WidgetKind kind:KINDS) for(float font:new float[]{1f,1.3f}) {
@@ -105,7 +105,7 @@ final class WidgetFamilyChecks {
                 y+=kind==WidgetKind.NEXT ? 240 : kind==WidgetKind.ROUTE ? 280 : 150;
             }
             save(original,sheet,"widget-reference-matrix.png"); result.putString("nativeRender",new File(original.getExternalFilesDir(null),"widget-reference-matrix.png").getAbsolutePath());
-            Bitmap overview=Bitmap.createBitmap(740,800,Bitmap.Config.ARGB_8888); Canvas overviewCanvas=new Canvas(overview); overviewCanvas.drawColor(0xffe9ecf6);
+            Bitmap overview=Bitmap.createBitmap(740,800,Bitmap.Config.ARGB_8888); Canvas overviewCanvas=new Canvas(overview); overviewCanvas.drawColor(0xfff2ece0);
             paint.setTextSize(30); overviewCanvas.drawText("Journey",24,38,paint); paint.setTextSize(14); overviewCanvas.drawText("Native Android widgets / reference design implementation",24,62,paint);
             Context c=context(original,1f);
             int[][] positions={{180,180,24,90},{180,90,366,90},{370,180,24,440},{180,90,366,270}};
@@ -128,7 +128,7 @@ final class WidgetFamilyChecks {
         JSONArray rows=next.getJSONArray("arrivals"); require(rows.length()>0,"actual bus predictions returned, not no-data pass");
         for(int i=0;i<rows.length();i++) require(rows.getJSONObject(i).optString("naptanId").equals(bus.id),"real prediction stop identity");
         WidgetStore store=new WidgetStore(original); Context c=context(original,1);
-        Bitmap liveSheet=Bitmap.createBitmap(740,800,Bitmap.Config.ARGB_8888); Canvas canvas=new Canvas(liveSheet); canvas.drawColor(0xffe9ecf6); Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(0xff11182c); p.setTextSize(22); canvas.drawText("JOURNEY / REAL TFL DATA / "+WidgetData.checked(now),24,36,p); p.setTextSize(14); canvas.drawText("Point-in-time source check. Fixed-origin Home, not phone GPS.",24,61,p);
+        Bitmap liveSheet=Bitmap.createBitmap(740,800,Bitmap.Config.ARGB_8888); Canvas canvas=new Canvas(liveSheet); canvas.drawColor(0xfff2ece0); Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(0xff0b24a8); p.setTextSize(22); canvas.drawText("JOURNEY / REAL TFL DATA / "+WidgetData.checked(now),24,36,p); p.setTextSize(14); canvas.drawText("Point-in-time source check. Fixed-origin Home, not phone GPS.",24,61,p);
         int[][] positions={{180,180,24,90},{180,90,366,90},{370,180,24,440},{180,90,366,270}};
         for(int i=0;i<KINDS.length;i++) {
             WidgetKind kind=KINDS[i]; store.configure(id,kind,kind==WidgetKind.NEXT ? bus : kind==WidgetKind.HOME ? victoria : london,kind==WidgetKind.HOME ? london : victoria,false,kind==WidgetKind.LINE ? "jubilee" : "");

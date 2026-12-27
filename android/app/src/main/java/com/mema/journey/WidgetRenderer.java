@@ -88,6 +88,7 @@ final class WidgetRenderer {
             String provider=snapshot.optString("source","");
             boolean direct=provider.equals("Darwin");
             text(v,R.id.next_badge,direct ? "Darwin" : next==null ? (provider.isEmpty() ? "Departures" : provider) : next.line());
+            v.setInt(R.id.next_badge,"setBackgroundResource",direct ? R.drawable.widget_coral : R.drawable.widget_blue);
             v.setImageViewResource(R.id.next_mode,next==null ? R.drawable.ic_pin : bus ? R.drawable.ic_bus : !next.mode().isEmpty() || WidgetData.line(next.lineId())!=null ? R.drawable.ic_train : R.drawable.ic_pin);
             text(v,R.id.compact_subtitle,next!=null ? next.destination() : !configured ? "Choose a stop" : fresh ? "No verified predictions" : "Tap refresh");
             countdown(v,next==null ? 0 : next.at(),now,next!=null,"Check",tiny ? (scale>1.2f ? 22 : 26) : scale>1.2f ? 30 : 38);
@@ -110,8 +111,8 @@ final class WidgetRenderer {
             boolean verified=fresh && lineId.equals(snapshot.optString("lineId")) && !snapshot.optString("status").isEmpty();
             text(v,R.id.compact_title,line==null ? "Line watch" : line[1]);
             text(v,R.id.compact_value,verified ? snapshot.optString("status") : "Check status");
-            v.setInt(R.id.compact_value,"setTextColor",verified && !snapshot.optBoolean("good") ? 0xff9c5a05 : 0xff4c596f);
-            v.setInt(R.id.status_dot,"setColorFilter",verified ? snapshot.optBoolean("good") ? 0xff338852 : 0xffdb941f : 0xff929bb1);
+            v.setInt(R.id.compact_value,"setTextColor",verified ? (snapshot.optBoolean("good") ? 0xff13794b : 0xffd94332) : 0xff47516f);
+            v.setInt(R.id.status_dot,"setColorFilter",verified ? snapshot.optBoolean("good") ? 0xff13794b : 0xffef4e3e : 0xff8a94ac);
             v.setInt(R.id.line_colour,"setBackgroundColor",line==null ? 0xff929bb1 : android.graphics.Color.parseColor(line[2]));
             v.setOnClickPendingIntent(R.id.line_open,DeparturesWidget.activity(c,id,MainActivity.class));
             v.setContentDescription(R.id.compact_root,(line==null ? "Line watch" : line[1])+": "+(verified ? snapshot.optString("status") : "not currently verified")+". "+stamp(snapshot,error,now)+". Tap for exact line details.");
