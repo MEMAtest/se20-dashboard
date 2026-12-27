@@ -3760,8 +3760,16 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     background: var(--bg);
     border-top: 1.5px solid var(--blue);
 }
-.tube-map-toolbar button {
+.tube-map-toolbar button,
+.tube-map-toolbar #quick-tube-fit,
+.tube-map-toolbar #quick-tube-central,
+.tube-map-toolbar #quick-tube-route,
+.tube-map-toolbar #tube-map-expand {
     position: static !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
     flex: 1 1 auto;
     min-height: 34px;
     border: 1.5px solid var(--blue);
@@ -3773,6 +3781,7 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     letter-spacing: 0.04em;
     text-transform: uppercase;
     padding: 4px 8px;
+    box-shadow: none;
 }
 
 /* Mockup A: YOUR ROUTE 2-row hairline metrics, multi-leg schematic, NEXT SUITABLE Coral row & 3-col footer */
@@ -3982,7 +3991,7 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
 /* Mockup B: LIVE JOURNEY (ON THE BUS / CHANGE HERE / ON THE TRAIN) */
 .live-hero { padding-bottom: 8px; border-bottom: 1.5px solid var(--blue); margin-bottom: 10px; }
 .live-hero-title { font-size: 40px; margin: 0 0 3px; padding-right: 54px; }
-#screen-journey-live .live-progress { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); }
+#screen-journey-live .live-progress { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); padding-right: 54px; flex-wrap: wrap; }
 .live-split-hero {
     display: grid;
     grid-template-columns: 1.25fr 0.95fr;

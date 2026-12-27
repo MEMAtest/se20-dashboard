@@ -270,8 +270,9 @@ class PengeDash {
 
         // Leaflet measures 0×0 while its screen is hidden — recompute size on show
         // (markers are already drawn by updateMap during detection; no need to re-add)
-        if (name === 'nearby' && this.map) {
-            requestAnimationFrame(() => { this.map.invalidateSize(); this._applyMapFrame(); });
+        if (name === 'nearby') {
+            if (!this._locatingNearby) this.updateNearbyLocationUI();
+            if (this.map) requestAnimationFrame(() => { this.map.invalidateSize(); this._applyMapFrame(); });
         }
         if (name === 'buses') {
             this.renderBusesScreen();
@@ -3405,9 +3406,12 @@ class PengeDash {
         });
         window.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape') return;
-            if (modal.classList.contains('active')) this.closeModal();
-            if (detail.classList.contains('active')) this.closeDetailModal();
-            if (document.getElementById('bus-track-modal')?.classList.contains('active')) this.closeBusTracker();
+            const ntm = document.getElementById('next-trains-modal');
+            const dm = document.getElementById('detail-modal');
+            const btm = document.getElementById('bus-track-modal');
+            if (ntm?.classList.contains('active')) { this.closeModal(); e.stopPropagation(); }
+            if (dm?.classList.contains('active')) { this.closeDetailModal(); e.stopPropagation(); }
+            if (btm?.classList.contains('active')) { this.closeBusTracker(); e.stopPropagation(); }
         }, true);
     }
 
@@ -8140,7 +8144,8 @@ class PengeDash {
                 className: 'cm-map-tooltip'
             });
             m.on('click', () => {
-                m.closeTooltip();
+                this.map?.closePopup?.();
+                this.markersLayer?.eachLayer?.(l => l.closeTooltip?.());
                 this._showNearbyMapPeek(item);
                 this.map.panTo([+item.lat, +item.lon], { animate: true });
                 this.updateMap({ refit: false });
