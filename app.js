@@ -2030,30 +2030,37 @@ class PengeDash {
     renderLiveDepartures() {
         const list = document.getElementById('live-departures-list');
         if (!list) return;
-        const deps = (this.liveDepartures || []).slice(0, 8);
-        if (deps.length === 0) { list.innerHTML = '<div class="no-data">No live departures right now.</div>'; return; }
+        const walkById = new Map();
+        (this.nearbyStations || []).forEach(s => walkById.set(s.id, Math.max(1, Math.round((s.distance || 0) / 80))));
+        (this.nearbyBusStops || []).forEach(b => walkById.set(b.id, Math.max(1, Math.round((b.distance || 0) / 80))));
+        const all = (this.liveDepartures || []).map(d => {
+            const walk = walkById.get(d.id) || 5;
+            const catch_ = this._stationCatchability(d.mins, walk);
+            return Object.assign({}, d, { walk, catch_ });
+        });
+        const catchable = all.filter(d => d.catch_.catchable);
+        const deps = (catchable.length ? catchable : all).slice(0, 6);
+        if (deps.length === 0) { list.innerHTML = '<div class="no-data">No catchable departures right now.</div>'; return; }
         list.innerHTML = deps.map(d => {
             const icon = this._modeEmoji(d.mode, d.isBus);
             const title = d.isBus
-                ? `${d.line ? 'Bus ' + this.escapeHtml(d.line) : 'Bus'} to ${this.escapeHtml(d.dest)}`
-                : `${this.escapeHtml(d.line || d.station)} to ${this.escapeHtml(d.dest)}`;
-            const sub = d.isBus
-                ? `From ${this.escapeHtml(d.station)}`
-                : this.escapeHtml(d.station);
-            const platBadge = (!d.isBus && d.platform && d.platform !== '-')
-                ? `<span class="plat-badge">Plat ${this.escapeHtml(d.platform)}</span>` : '';
+                ? `${d.line ? d.line + ' → ' : ''}${d.dest}`
+                : `${d.station} → ${d.dest}`;
+            const sub = `${d.isBus ? d.station : (d.line || 'Rail')} · ${d.walk}m walk`;
+            const pClean = String(d.platform || '').replace(/^Platform\s+/i, '').trim();
+            const platBadge = (!d.isBus && pClean && pClean !== '-')
+                ? `<span class="nd-plat">${/^\d+[a-z]?$/i.test(pClean) ? 'P' : ''}${this.escapeHtml(pClean)}</span>` : '';
+            const catchBadge = d.catch_.label
+                ? `<span class="nd-catch ${d.catch_.tier}">${this.escapeHtml(d.catch_.label)}</span>` : '';
+            const dueTxt = d.mins <= 0 ? 'DUE' : `${d.mins} MIN`;
             return `
-            <button class="dep-item" data-id="${this.escapeAttr(d.id)}" data-bus="${d.isBus ? '1' : ''}" data-name="${this.escapeAttr(d.name)}">
-                <span class="di-icon">${icon}</span>
-                <span class="di-body">
-                    <span class="di-title">${title}</span>
-                    <span class="di-sub">${sub}</span>
+            <button type="button" class="ln-compact-row dep-item ${d.catch_.tier}" data-id="${this.escapeAttr(d.id)}" data-bus="${d.isBus ? '1' : ''}" data-name="${this.escapeAttr(d.name)}">
+                <span class="ln-cr-left">
+                    ${icon}
+                    <span class="ln-cr-text"><b>${this.escapeHtml(title)}</b><small>${this.escapeHtml(sub)}</small></span>
                 </span>
-                <span class="di-right">
-                    ${platBadge}
-                    <span class="di-mins ${d.mins <= 3 ? 'urgent' : ''}">${d.mins} min</span>
-                    <span class="ni-chev">›</span>
-                </span>
+                <span class="ln-cr-mid">${platBadge}${catchBadge}</span>
+                <span class="nd-due ${d.catch_.tier === 'too-late' ? 'missed' : d.mins <= 3 ? 'urgent' : ''}">${dueTxt}</span>
             </button>`;
         }).join('');
         list.querySelectorAll('.dep-item').forEach(el =>
