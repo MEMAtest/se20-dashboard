@@ -2982,3 +2982,688 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     border-radius: 9px;
 }
 .ed-line-empty { font-size: 12.5px; color: var(--text-2); padding: 10px 0; border-bottom: 1px solid var(--line); }
+
+/* ============================================================
+   COMPLETE EDITORIAL ALIGNMENT — ALL SUB-SCREENS & MODALS
+   (Journey Detail, Live Guidance, Buses, Tube, Line/Station, Modals)
+   ============================================================ */
+
+/* --- 1. Journey Detail (#screen-journey) --- */
+#screen-journey .back-link,
+#screen-journey-live .back-link,
+#screen-line .back-link,
+#screen-station .back-link {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--blue);
+    padding: 4px 0 8px;
+}
+#screen-journey .jd-summary {
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    border-bottom: 1.5px solid var(--blue);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 4px 0 14px;
+    margin-bottom: 12px;
+    display: block;
+}
+#screen-journey .jd-eyebrow {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--blue);
+    margin-bottom: 4px;
+    padding-right: 68px;
+}
+#screen-journey .jd-eyebrow span {
+    border: 1px solid var(--line-strong);
+    color: var(--blue);
+    background: var(--card);
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+#screen-journey .jd-od {
+    font-family: var(--font-display);
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+    color: var(--blue);
+    padding-right: 68px;
+}
+[data-theme="dark"] #screen-journey .jd-od { color: #dbe6ff; }
+#screen-journey .jd-summary .route-status {
+    background: var(--red-soft);
+    color: var(--red);
+    border: 1px solid rgba(239, 78, 62, 0.35);
+    font-weight: 800;
+}
+#screen-journey .jd-big {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0;
+    margin: 12px 0 0;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    align-items: center;
+}
+#screen-journey .jd-big > * {
+    padding: 0 10px;
+    border-right: 1px solid var(--line);
+}
+#screen-journey .jd-big > *:first-child { padding-left: 0; }
+#screen-journey .jd-big > *:last-child { border-right: 0; padding-right: 0; }
+#screen-journey .jd-total {
+    font-family: var(--font-display);
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--red);
+    letter-spacing: -0.01em;
+}
+#screen-journey .jd-summary .jd-total .u {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--red);
+}
+#screen-journey .jd-summary .jd-arrive {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-2);
+}
+#screen-journey .jd-summary .jd-arrive b {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--blue);
+    line-height: 1.1;
+    margin-top: 2px;
+}
+[data-theme="dark"] #screen-journey .jd-summary .jd-arrive b { color: #dbe6ff; }
+#screen-journey .jd-summary .jd-foot {
+    border-top: 0;
+    margin-top: 8px;
+    padding-top: 0;
+    gap: 6px 12px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-2);
+}
+#screen-journey .jd-view-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    background: var(--card);
+    border: 1.5px solid var(--blue);
+    border-radius: 10px;
+    padding: 0;
+    overflow: hidden;
+    margin: 12px 0 14px;
+}
+#screen-journey .jd-view-switch button {
+    min-height: 40px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+#screen-journey .jd-view-switch button[aria-pressed="true"] {
+    background: var(--blue);
+    color: #fff;
+    box-shadow: none;
+}
+#screen-journey .jd-map-panel {
+    border: 1.5px solid var(--blue);
+    border-radius: 12px;
+    box-shadow: none;
+}
+#screen-journey .jd-map-footer button {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    min-height: 36px;
+    padding: 6px 10px;
+}
+
+/* Vertical station-circle editorial itinerary rail */
+#screen-journey .timeline.journey-guidance {
+    position: relative;
+    padding-left: 24px;
+}
+#screen-journey .timeline.journey-guidance::before {
+    content: '';
+    position: absolute;
+    left: 7px;
+    top: 14px;
+    bottom: 18px;
+    width: 2.5px;
+    background: var(--blue);
+}
+#screen-journey .guided-step,
+#screen-journey .journey-connector {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 12px 2px 14px;
+    position: relative;
+}
+#screen-journey .guided-step::before,
+#screen-journey .journey-connector::before {
+    content: '';
+    position: absolute;
+    left: -23px;
+    top: 16px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 3px solid var(--blue);
+    background: var(--bg);
+    z-index: 1;
+}
+#screen-journey .guided-step--walk::before {
+    border-style: dashed;
+    border-width: 2.5px;
+}
+#screen-journey .journey-connector.alight::before,
+#screen-journey .journey-connector.journey-final-alight::before {
+    border-color: var(--red);
+    background: var(--red);
+}
+#screen-journey .journey-connector.change::before {
+    border-color: var(--blue);
+    background: var(--bg);
+}
+#screen-journey .guided-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--blue);
+    margin-bottom: 4px;
+}
+#screen-journey .guided-step h4 {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.08;
+    text-transform: uppercase;
+    color: var(--blue);
+    letter-spacing: 0.01em;
+}
+[data-theme="dark"] #screen-journey .guided-step h4 { color: #dbe6ff; }
+#screen-journey .guided-step--walk b {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+}
+#screen-journey .journey-line {
+    background: var(--card);
+    border: 1.5px solid var(--blue);
+    border-left-width: 5px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+#screen-journey .journey-platform-slot {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 8px;
+}
+.jd-plat-note {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-2);
+}
+#screen-journey .guided-departures {
+    border-top: 1px solid var(--blue);
+    margin-top: 10px;
+    padding-top: 8px;
+}
+#screen-journey .guided-departures-head {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--blue);
+}
+#screen-journey .guided-departure {
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+}
+#screen-journey .guided-departure.suitable {
+    border-left: 3px solid var(--blue);
+    padding-left: 8px;
+    margin-left: 0;
+}
+#screen-journey .guided-departure.suitable .guided-departure-main b {
+    color: var(--blue);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 10px;
+}
+.gd-dest-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+#screen-journey .guided-departure-time {
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--blue);
+    line-height: 1.05;
+}
+#screen-journey .guided-departure-time small {
+    font-family: var(--font);
+    font-size: 10.5px;
+    font-weight: 700;
+}
+#screen-journey .guided-expand,
+#screen-journey .journey-track-bus {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 8px 10px;
+}
+#screen-journey .journey-connector {
+    padding: 10px 4px;
+    gap: 10px;
+    border-left: 0;
+}
+#screen-journey .journey-connector.alight {
+    background: var(--red-soft);
+    padding: 10px;
+    border-radius: 8px;
+    margin: 6px 0;
+}
+#screen-journey .journey-connector.alight .connector-label { color: var(--red); }
+#screen-journey .journey-connector.change {
+    background: var(--blue-soft);
+    padding: 10px;
+    border-radius: 8px;
+    margin: 6px 0;
+}
+#screen-journey .jd-actions {
+    gap: 8px;
+    margin-top: 14px;
+    padding: 6px 0 12px;
+}
+#screen-journey .jd-act {
+    min-height: 44px;
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+#screen-journey .jd-act.primary {
+    min-height: 48px;
+    background: var(--blue);
+    color: #fff;
+    border-color: var(--blue);
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+}
+#screen-journey .jd-insight {
+    border: 1.5px solid var(--red);
+    border-radius: 10px;
+    background: var(--red-soft) !important;
+    color: var(--red) !important;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+/* --- 2. Live Journey Follow-Along (#screen-journey-live) --- */
+#screen-journey-live .live-progress {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    color: var(--red);
+    margin: 0 0 2px;
+}
+#screen-journey-live .live-trip-visual {
+    background: transparent;
+    border: 0;
+    border-bottom: 1.5px solid var(--blue);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 10px 0 14px;
+    margin-bottom: 14px;
+}
+#screen-journey-live .live-pinned-card {
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: none;
+    border: 1.5px solid var(--blue);
+}
+#screen-journey-live .live-pinned-card.ride {
+    background: var(--blue);
+    color: #fff;
+}
+#screen-journey-live .live-pinned-card.walk {
+    background: var(--card);
+    color: var(--blue);
+}
+#screen-journey-live .live-pinned-action {
+    font-family: var(--font-display);
+    font-size: 32px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    line-height: 1.05;
+}
+#screen-journey-live .live-nav-btn {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 11px 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+#screen-journey-live .live-leg-row {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding: 10px 4px;
+}
+#screen-journey-live .live-leg-row--current {
+    border-left: 3px solid var(--red);
+    border-bottom: 1px solid var(--blue);
+    padding-left: 10px;
+    background: var(--red-soft);
+}
+
+/* --- 3. Flat Editorial Buses Screen (#screen-buses) --- */
+#screen-buses .area-controls,
+#screen-buses .buses-view-toggle {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    border: 1.5px solid var(--blue);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--card);
+    padding: 0;
+    margin-bottom: 10px;
+}
+#screen-buses .area-controls button,
+#screen-buses .buses-view-toggle button {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--blue);
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 9px 10px;
+}
+#screen-buses .area-controls button[aria-pressed="true"],
+#screen-buses .buses-view-toggle button[aria-pressed="true"] {
+    background: var(--blue);
+    color: #fff;
+}
+#screen-buses .bus-stop-group {
+    background: transparent;
+    border: 0;
+    border-bottom: 1.5px solid var(--blue);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 4px 0 8px;
+    margin-bottom: 6px;
+}
+#screen-buses .bus-stop-group-head {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 0;
+    border-radius: 0;
+}
+#screen-buses .bus-stop-group-title strong {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+    letter-spacing: 0.01em;
+}
+[data-theme="dark"] #screen-buses .bus-stop-group-title strong { color: #dbe6ff; }
+#screen-buses .bus-stop-group-board {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--blue);
+}
+#screen-buses .bus-row {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 10px 2px;
+}
+#screen-buses .bus-row:last-child { border-bottom: 0; }
+#screen-buses .bus-line {
+    background: var(--blue);
+    color: #fff;
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 800;
+    border-radius: 7px;
+    min-width: 44px;
+    padding: 4px 8px;
+}
+#screen-buses .bus-right .mins {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--blue);
+}
+#screen-buses .bus-right .mins.urgent { color: var(--red); }
+
+/* --- 4. Editorial Tube Map Screen (#screen-tube) --- */
+#screen-tube #tube-planner-details {
+    background: transparent;
+    border: 0;
+    border-bottom: 1.5px solid var(--blue);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 4px 0 14px;
+}
+#screen-tube .tube-search-box {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    border-radius: 10px;
+}
+#screen-tube .tube-origin-shortcuts button {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    border-radius: 9px;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+}
+#screen-tube #tube-route-submit {
+    background: var(--blue);
+    color: #fff;
+    border-radius: 10px;
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    min-height: 46px;
+}
+#screen-tube .tube-page-map-canvas {
+    border: 1.5px solid var(--blue);
+    border-radius: 12px;
+    box-shadow: none;
+}
+#screen-tube .network-map-info,
+#screen-lines .network-map-info {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 8px 0;
+}
+#screen-tube #tube-page-status {
+    border: 1.5px solid var(--blue);
+    background: var(--card);
+    color: var(--blue);
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 6px 10px;
+    position: relative;
+    z-index: 2;
+}
+
+/* --- 5. Editorial Modals, Origin Picker, Weather & Line/Station Detail --- */
+.next-trains-modal .modal-content,
+.origin-picker {
+    background: var(--bg);
+    border-top: 3px solid var(--blue);
+    border-left: 1.5px solid var(--blue);
+    border-right: 1.5px solid var(--blue);
+}
+.origin-picker {
+    border: 1.5px solid var(--blue);
+    border-radius: 12px;
+    box-shadow: var(--shadow-lg);
+}
+.modal-title {
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+    letter-spacing: 0.01em;
+}
+[data-theme="dark"] .modal-title { color: #dbe6ff; }
+.modal-departure {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 10px 2px;
+}
+.modal-departure-time {
+    font-family: var(--font-display);
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--blue);
+}
+.plat-badge {
+    background: var(--blue);
+    color: #fff;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+}
+#weather-card {
+    background: transparent;
+    border: 0;
+    border-top: 1.5px solid var(--blue);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 12px 2px;
+}
+#weather-card .weather-icon,
+#weather-card .clothing-icon {
+    color: var(--blue);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+#screen-line .network-detail-head h2,
+#screen-station .network-detail-head h2 {
+    font-family: var(--font-display);
+    font-size: 30px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--blue);
+}
+#screen-alerts .alert-card,
+#screen-alerts .traffic-item {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 10px 2px;
+}

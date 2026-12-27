@@ -754,7 +754,14 @@ class PengeDash {
             route: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="6" r="2.6"/><path d="M8.2 15.8l2.5-2.5a2.4 2.4 0 0 1 1.7-.7h.2a2.4 2.4 0 0 0 1.7-.7l1.5-1.5"/>',
             bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 20.5a2 2 0 0 1-3.4 0"/>',
             unavailable: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3"/><path d="M12 8v4.5M12 15.8h.01"/>',
-            alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.2h.01"/>'
+            alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.2h.01"/>',
+            swap: '<circle cx="6" cy="8" r="2.2"/><path d="M8.5 8h11m-3-3 3 3-3 3"/><circle cx="18" cy="16" r="2.2"/><path d="M15.5 16h-11m3-3-3 3 3 3"/>',
+            share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
+            bookmark: '<path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5z"/><circle cx="12" cy="9.5" r="2"/>',
+            sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+            cloud: '<circle cx="9.5" cy="9.5" r="3"/><path d="M9.5 3.5V5M3.5 9.5H5M5.3 5.3l1.1 1.1M13.7 5.3l-1.1 1.1M8.5 19h9a3.5 3.5 0 0 0 .5-6.95A4.8 4.8 0 0 0 8.5 13a3 3 0 0 0 0 6z"/>',
+            rain: '<path d="M7.5 15h9.5a3.5 3.5 0 0 0 .5-6.95A4.8 4.8 0 0 0 8 9a3 3 0 0 0-.5 6z"/><path d="M8.5 18.5l-1 2.5M12.5 18.5l-1 2.5M16.5 18.5l-1 2.5"/>',
+            umbrella: '<path d="M12 3v2M4 13a8 8 0 0 1 16 0H4zM12 13v6a2 2 0 0 1-4 0"/>'
         };
         const key = paths[kind] ? kind : 'rail';
         return `<svg class="j-ico j-ico-${key}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg>`;
@@ -3987,20 +3994,23 @@ class PengeDash {
         this.currentWeather = { temp, feelsLike, rainChance, condition, windSpeed, icon, hourlyData: data.hourly };
 
         const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+        const wKind = current.weather_code === 0 ? 'sun' : (current.weather_code >= 51 ? 'rain' : 'cloud');
         set('temp', `${temp}°`);
         set('weather-condition', condition);
-        set('weather-icon', icon);
+        const wEl = document.getElementById('weather-icon'); if (wEl) wEl.innerHTML = this._jIcon(wKind, 22);
         set('feels-like-row', `Feels ${feelsLike}°`);
         set('rain-row', `Rain ${rainChance}%`);
-        set('mini-weather', `${icon} ${temp}°`);
+        const mw = document.getElementById('mini-weather'); if (mw) mw.innerHTML = `${this._jIcon(wKind, 15)} ${temp}°`;
         this.updateClothingAdvice(feelsLike, rainChance, windSpeed);
         this.renderCommuteCard?.();
     }
 
     displayMockWeather() {
         const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-        set('temp', '12°'); set('weather-condition', 'Partly cloudy'); set('weather-icon', '🌤️');
-        set('feels-like-row', 'Feels 10°'); set('rain-row', 'Rain 30%'); set('mini-weather', '🌤️ 12°');
+        set('temp', '12°'); set('weather-condition', 'Partly cloudy');
+        const wEl = document.getElementById('weather-icon'); if (wEl) wEl.innerHTML = this._jIcon('cloud', 22);
+        set('feels-like-row', 'Feels 10°'); set('rain-row', 'Rain 30%');
+        const mw = document.getElementById('mini-weather'); if (mw) mw.innerHTML = `${this._jIcon('cloud', 15)} 12°`;
         this.updateClothingAdvice(10, 30, 8);
     }
 
@@ -4079,9 +4089,10 @@ class PengeDash {
             text += ' It\'s windy!';
         }
 
-        iconEl.textContent = icon;
-        textEl.textContent = text;
-        adviceEl.className = `clothing-advice ${tempClass}`;
+        const cKind = rainChance >= 60 ? 'umbrella' : (feelsLike >= 19 ? 'sun' : 'cloud');
+        if (iconEl) iconEl.innerHTML = this._jIcon(cKind, 18);
+        if (textEl) textEl.textContent = text;
+        if (adviceEl) adviceEl.className = `clothing-advice ${tempClass}`;
     }
 
     // ==================== SUNRISE/SUNSET ====================
@@ -6403,20 +6414,30 @@ class PengeDash {
                 ${gmapsBikeUrl ? `<a class="cargo-export-btn" href="${this.escapeAttr(gmapsBikeUrl)}" target="_blank" rel="noopener noreferrer">↗ Google Maps (Bike)</a>` : ''}
             </div>` : '';
 
+        const boardLeg = this._boardingLeg(journey);
+        const firstWalk = (legs || []).find(l => l.mode?.id === 'walking');
+        const jdTrack = typeof this._renderJourneyTrack === 'function'
+            ? this._renderJourneyTrack({
+                from: fromLabel,
+                mid: isBikeRoute ? '' : (boardLeg?.station || ''),
+                to: destination,
+                mode: boardLeg?.mode === 'bus' ? 'bus' : 'rail',
+                walkMins: firstWalk ? Math.round(firstWalk.duration || 0) : 0,
+                isBike: isBikeRoute,
+                isLive: false
+            }) : '';
+
         content.innerHTML = `
-            <div class="jd-summary">
+            <div class="jd-summary ed-screen-hero">
+                <span class="ed-coral-arc" aria-hidden="true"></span>
                 <div class="jd-eyebrow">YOUR ROUTE <span>${journey.isCargoBike ? 'Cargo bike · low-hill (BRouter)' : 'Planned itinerary'}</span></div>
                 <div class="jd-route">
                     <span class="jd-od">${this.escapeHtml(fromLabel)} → ${this.escapeHtml(destination)}</span>
                     ${status.label ? `<span class="route-status ${status.cls}">${this.escapeHtml(status.label)}</span>` : ''}
                 </div>
-                <div class="jd-anim-track" aria-hidden="true">
-                    <span class="jd-anim-dot start"></span>
-                    <span class="jd-anim-rail"><span class="jd-anim-train"></span></span>
-                    <span class="jd-anim-dot end"></span>
-                </div>
+                ${jdTrack}
                 <div class="jd-big">
-                    <span class="jd-total">${overview.duration ?? '—'}<span class="u"> min</span></span>
+                    <span class="jd-total">${overview.duration ?? '—'}<span class="u"> MIN</span></span>
                     <span class="jd-arrive">Planned arrival<b>${arrStr}</b></span>
                     <span class="jd-arrive">${journey.cargoMeta ? 'Ride & climb' : 'Walk distance'}<b>${journey.cargoMeta ? `<span class="nowrap">${this.escapeHtml(journey.cargoMeta.km)} km</span> · <span class="nowrap">↑ ${journey.cargoMeta.ascendM}m</span>` : distance}</b></span>
                 </div>
@@ -6428,8 +6449,8 @@ class PengeDash {
             </div>
             ${insights.join('')}
             <div class="jd-view-switch" aria-label="Journey view">
-                <button type="button" id="jd-view-journey" aria-pressed="true" aria-controls="jd-itinerary">Journey</button>
-                <button type="button" id="jd-view-map" aria-pressed="false" aria-controls="jd-map-panel">Route map</button>
+                <button type="button" id="jd-view-journey" aria-pressed="true" aria-controls="jd-itinerary">${this._jIcon('route', 15)} Journey</button>
+                <button type="button" id="jd-view-map" aria-pressed="false" aria-controls="jd-map-panel">${this._jIcon('map', 15)} Route map</button>
             </div>
             <section id="jd-map-panel" class="jd-map-panel" hidden aria-label="Route map">
                 <div id="jd-map" class="jd-map" aria-label="Planned route and numbered stops"></div>
@@ -6443,10 +6464,10 @@ class PengeDash {
             <div class="timeline journey-guidance">${steps}</div>
             </section>
             <div class="jd-actions">
-                <button type="button" class="jd-act primary" id="jd-start-live">▶ Start journey</button>
-                <button type="button" class="jd-act" id="jd-return">⇄ Return</button>
-                <button type="button" class="jd-act" id="jd-share">⤴ Share</button>
-                <button type="button" class="jd-act jd-act--wide" id="jd-save">★ Save route</button>
+                <button type="button" class="jd-act primary" id="jd-start-live">${this._jIcon('route', 16)} Start journey →</button>
+                <button type="button" class="jd-act" id="jd-return">${this._jIcon('swap', 15)} Return</button>
+                <button type="button" class="jd-act" id="jd-share">${this._jIcon('share', 15)} Share</button>
+                <button type="button" class="jd-act jd-act--wide" id="jd-save">${this._jIcon('bookmark', 15)} Save route</button>
             </div>
             <span id="jd-share-status" class="journey-live-announcement" role="status" aria-live="polite"></span>`;
 
@@ -6735,7 +6756,8 @@ class PengeDash {
                 const distance = Number.isFinite(metres) && metres > 0
                     ? ` · ${metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`}` : '';
                 const duration = Number.isFinite(segment.original?.duration) ? `${Math.round(segment.original.duration)} min` : 'Time unavailable';
-                return `<div class="guided-step guided-step--walk"><div class="guided-kicker">${index + 1} · ${action}</div><b>${action} to ${this.escapeHtml(segment.toName || destination)}</b><span>${duration}${this.escapeHtml(distance)}</span></div>`;
+                const iconKind = segment.mode === 'cycle' ? 'cargo-bike' : 'walk';
+                return `<div class="guided-step guided-step--walk"><div class="guided-kicker">${this._jIcon(iconKind, 13)} ${index + 1} · ${action}</div><b>${action} to ${this.escapeHtml(segment.toName || destination)}</b><span>${duration}${this.escapeHtml(distance)}</span></div>`;
             }
             const before = changeBefore(segment, index);
             const lines = (segment.lines || []).length ? segment.lines : [{ id: segment.mode, name: this._modeLabel(segment.mode) }];
@@ -6756,9 +6778,10 @@ class PengeDash {
             const departureLabel = this._departureClock(segment.departureTime);
             const arrivalLabel = this._departureClock(segment.arrivalTime);
             const duration = Number.isFinite(+segment.durationMinutes) && +segment.durationMinutes > 0 ? ` · ${Math.round(+segment.durationMinutes)} min` : '';
+            const modeIcon = segment.mode === 'bus' ? 'bus' : segment.mode === 'tube' ? 'tube' : segment.mode === 'overground' ? 'overground' : segment.mode === 'tram' ? 'tram' : segment.mode === 'dlr' ? 'dlr' : 'rail';
             return `${before}
                 <article class="guided-step guided-step--ride" data-guidance-index="${index}">
-                    <div class="guided-kicker">${index + 1} · Board service</div>
+                    <div class="guided-kicker">${this._jIcon(modeIcon, 14)} ${index + 1} · Board service</div>
                     <h4>Take ${this.escapeHtml(route)}</h4>
                     <div class="guided-lines">${lineBadges}</div>
                     ${directionLine}
@@ -7056,7 +7079,7 @@ class PengeDash {
         // assurance: a dead backend must never look like "nothing due").
         if (this._isRailMode(segment.mode) && !departures.length && !allDepartures.length) {
             if (boardStatus === 'error') {
-                panel.innerHTML = `<p class="scheduled-fallback board-error"><b>⚠️ Live trains unavailable</b><span>Couldn't reach live departures for ${this.escapeHtml(stationLabel)} — check the departure boards at the station.</span></p>`;
+                panel.innerHTML = `<p class="scheduled-fallback board-error">${this._jIcon('unavailable', 14)} <b>Live trains unavailable</b><span>Couldn't reach live departures for ${this.escapeHtml(stationLabel)} — check the departure boards at the station.</span></p>`;
                 return;
             }
             if (boardStatus === 'empty') {
@@ -7080,12 +7103,17 @@ class PengeDash {
         const extra = allRows.filter(row => !visibleKeys.has(row.vehicleId || `${row.lineId}|${row.destination}|${row.scheduled}`));
         const wasExpanded = panel.dataset.expanded === '1';
         const restoreExpandFocus = document.activeElement === panel.querySelector('.guided-expand');
-        const rowHtml = (row, i) => `<div class="guided-departure${row.works ? ' suitable' : ''}">
-            <span class="guided-departure-main"><b>${row.works ? (i === 0 ? 'Next suitable' : 'Works for this journey') : this.escapeHtml(row.line || 'Other service')}</b><span>${this.escapeHtml(row.destination)}</span>${segment.mode !== 'bus' && row.platform && row.platform !== '-' ? `<small>Platform ${this.escapeHtml(String(row.platform))}</small>` : ''}</span>
+        const rowHtml = (row, i) => {
+            const pClean = String(row.platform || '').replace(/^Platform\s+/i, '').trim();
+            const platBadge = segment.mode !== 'bus' && pClean && pClean !== '-'
+                ? `<span class="nd-plat">${/^\d+[a-z]?$/i.test(pClean) ? 'P' : ''}${this.escapeHtml(pClean)}</span>` : '';
+            return `<div class="guided-departure${row.works ? ' suitable' : ''}">
+            <span class="guided-departure-main"><b>${row.works ? (i === 0 ? 'Next suitable' : 'Works for this journey') : this.escapeHtml(row.line || 'Other service')}</b><span class="gd-dest-row"><span>${this.escapeHtml(row.destination)}</span>${platBadge}</span></span>
             <span class="guided-departure-time">${row.cancelled ? 'Cancelled' : row.forecastStatus === 'delayed_no_estimate' ? 'Delayed · no estimate'
-                : row.forecastStatus === 'no_information' ? 'Scheduled' : row.mins == null ? '' : row.mins <= 0 ? 'Due' : `${row.mins} min`}<small>${this.escapeHtml(row.scheduled)}</small></span>
+                : row.forecastStatus === 'no_information' ? 'Scheduled' : row.mins == null ? '' : row.mins <= 0 ? 'DUE' : `${row.mins} MIN`}<small>${this.escapeHtml(row.scheduled)}</small></span>
             ${row.vehicleId && segment.mode === 'bus' ? `<button class="journey-track-bus" data-vehicle="${this.escapeAttr(row.vehicleId)}" data-line="${this.escapeAttr(row.line || segment.lines?.[0]?.name || '')}" data-lineid="${this.escapeAttr(row.lineId || '')}" data-dest="${this.escapeAttr(row.destination || '')}" data-stop="${this.escapeAttr(segment.departureStopId || '')}" aria-label="Track this bus">Track</button>` : ''}
         </div>`;
+        };
         const fallback = `<p class="scheduled-fallback"><b>Scheduled ${this.escapeHtml(this._departureClock(segment.departureTime))}</b><span>No suitable live departure is available yet.</span></p>`;
         panel.innerHTML = `<div class="guided-departures-head"><b>${this.escapeHtml(source)}</b><span>${compatibleRows.length} suitable departure${compatibleRows.length === 1 ? '' : 's'}</span></div><div class="guided-departures-list">${visible.length ? visible.map(rowHtml).join('') : fallback}</div>${extra.length ? `<button class="guided-expand" aria-expanded="${wasExpanded ? 'true' : 'false'}" aria-controls="guided-more-${index}" data-guidance-expand="${index}">${wasExpanded ? 'Show fewer departures' : `All departures from ${this.escapeHtml(segment.fromName || 'this stop')}`}</button><div class="guided-departures-more" id="guided-more-${index}"${wasExpanded ? '' : ' hidden'}>${extra.map((row, n) => rowHtml(row, n + visible.length)).join('')}</div>` : ''}`;
         panel.querySelectorAll('.guided-expand').forEach(button => button.addEventListener('click', () => {
@@ -7109,17 +7137,18 @@ class PengeDash {
         if (!slot) return;
         if (segment?.mode === 'bus') {
             const letter = (segment.stopLetter || '').replace(/^Stop\s+/i, '').trim();
-            slot.innerHTML = letter ? `<b class="tl-plat-badge">Stop ${this.escapeHtml(letter)}</b>` : '';
+            slot.innerHTML = letter ? `<b class="nd-plat">Stop ${this.escapeHtml(letter)}</b>` : '';
             return;
         }
         const platform = (departures || []).find(d => d.platform && d.platform !== '-')?.platform;
         if (platform) {
-            slot.innerHTML = `<b class="tl-plat-badge">Current platform ${this.escapeHtml(String(platform))}</b>`;
+            const pClean = String(platform).replace(/^Platform\s+/i, '').trim();
+            slot.innerHTML = `<b class="nd-plat">${/^\d+[a-z]?$/i.test(pClean) ? 'P' : ''}${this.escapeHtml(pClean)}</b> <span class="jd-plat-note">Current platform ${this.escapeHtml(pClean)}</span>`;
             return;
         }
         const usual = this._usualPlatformHint(segment?.fromName, segment?.toName, segment?.direction);
         if (usual) {
-            slot.innerHTML = `<b class="rc-plat-badge--usual">Usually Platform ${this.escapeHtml(usual)} · check station board</b>`;
+            slot.innerHTML = `<b class="rc-plat-badge--usual">Usually P${this.escapeHtml(usual)}</b> <span class="jd-plat-note">Check station board</span>`;
             return;
         }
         slot.innerHTML = isFuture ? '<span>Platform available closer to departure</span>' : '<span>Current platform not yet shown</span>';
@@ -7181,7 +7210,7 @@ class PengeDash {
         const pinned = this._liveJourneyPinnedCard(segment, helper, now);
         const legs = segments.map((s, i) => this._liveJourneyLegRow(s, i, activeIndex)).join('');
         const backLiveBtn = this._journeyLiveManualOverride
-            ? '<button class="live-nav-btn live-back-live" id="live-back-to-live">⦿ Back to live</button>' : '';
+            ? `<button class="live-nav-btn live-back-live" id="live-back-to-live">${this._jIcon('locate', 14)} Back to live</button>` : '';
 
         // Visual multi-leg live trip progress strip (inspired by lock-screen live widget)
         const stopsChain = [];
@@ -7218,8 +7247,14 @@ class PengeDash {
                 : `${this._jIcon(segment.mode === 'bus' ? 'bus' : 'rail', 15)} Board ${this.escapeHtml(segment.lineName || segment.mode || 'service')} at ${this.escapeHtml(shortStop(segment.fromName || 'stop'))}${etaStr ? ` · ETA ${etaStr}` : ''}`;
 
         content.innerHTML = `
-            <div class="live-progress">Leg ${activeIndex + 1} of ${segments.length}</div>
-            <div class="live-trip-visual card" aria-label="Live journey progress">
+            <div class="ed-screen-hero">
+                <div>
+                    <div class="live-progress">LIVE TRIP · LEG ${activeIndex + 1} OF ${segments.length}</div>
+                    <h2 class="ed-display">${this.escapeHtml(shortStop(destination || segments[segments.length - 1]?.toName || 'JOURNEY'))}</h2>
+                </div>
+                <span class="ed-coral-arc" aria-hidden="true"></span>
+            </div>
+            <div class="live-trip-visual" aria-label="Live journey progress">
                 <div class="lt-stops-head">
                     <span>${this.escapeHtml(shortStop(this._journeyDetailOrigin || this.homeLabel() || segments[0]?.fromName || 'Start'))}</span>
                     <span>${this.escapeHtml(shortStop(destination || segments[segments.length - 1]?.toName || 'Finish'))}</span>
@@ -7234,7 +7269,7 @@ class PengeDash {
             </div>
             <div class="live-manual-controls">
                 ${backLiveBtn}
-                <button type="button" class="live-nav-btn" id="live-share-eta">⤴ Share ETA</button>
+                <button type="button" class="live-nav-btn" id="live-share-eta">${this._jIcon('share', 14)} Share ETA</button>
             </div>
             <span id="live-share-status" class="journey-live-announcement" role="status" aria-live="polite"></span>
             <div class="live-legs">${legs}</div>`;
