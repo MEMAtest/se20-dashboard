@@ -425,7 +425,7 @@ class PengeDash {
         const clean = (postcode || '').trim();
         if (!clean) throw new Error('Empty postcode');
 
-        // Primary: postcodes.io (free, no key, CORS-enabled)
+        // Primary: postcodes.io (full postcode, or UK outcode such as "SE20")
         try {
             const res = await fetch(`${CONFIG.GEOCODE_URL}/postcodes/${encodeURIComponent(clean)}`);
             if (res.ok) {
@@ -437,6 +437,21 @@ class PengeDash {
                         postcode: json.result.postcode || clean.toUpperCase(),
                         label: `Home (${(json.result.postcode || clean).split(' ')[0].toUpperCase()})`
                     };
+                }
+            }
+            if (/^[A-Z]{1,2}\d[A-Z\d]?$/i.test(clean)) {
+                const outRes = await fetch(`${CONFIG.GEOCODE_URL}/outcodes/${encodeURIComponent(clean)}`);
+                if (outRes.ok) {
+                    const outJson = await outRes.json();
+                    if (outJson.result && Number.isFinite(outJson.result.latitude)) {
+                        const code = (outJson.result.outcode || clean).toUpperCase();
+                        return {
+                            lat: outJson.result.latitude,
+                            lon: outJson.result.longitude,
+                            postcode: code,
+                            label: `Home (${code})`
+                        };
+                    }
                 }
             }
         } catch (e) { /* fall through to TfL */ }
@@ -607,6 +622,13 @@ class PengeDash {
         this._crowdingAt = 0;
         this.busDisruptions = {}; this._busDisruptAt = 0;   // old area's diversions
         this._accessCache = {}; this._busRouteCache = {};   // old area's station/route caches
+        // Clear any open Nearby peek card / walk path from the previous Home area and stale postcode text
+        const oldPeek = document.getElementById('nearby-map-peek');
+        if (oldPeek) oldPeek.hidden = true;
+        this._peekStopId = null;
+        this.walkLayer?.clearLayers?.();
+        const pcInput = document.getElementById('settings-postcode');
+        if (pcInput) pcInput.value = '';
         if (opts.persist !== false) this.saveHome();
         if (!home.isCurrentLocation) this.cacheData('nearby-cache', { home: home.postcode, sig: this._coordSig(home.lat, home.lon), stations: nearby.stations, busStops: nearby.busStops });
 
@@ -1160,9 +1182,10 @@ class PengeDash {
         } catch (_) { /* ignore background sync error */ }
     }
 
-    _renderLineHealthSchematic(colour, tone) {
-        const isBad = tone === 'bad';
-        const isWarn = tone === 'warn';
+    _renderLineHealthSchematic(colour, tone, statusText = '') {
+        const closed = /service closed|no service|suspended|planned closure/i.test(String(statusText || ''));
+        const isBad = tone === 'bad' && closed;
+        const isWarn = tone === 'warn' || (tone === 'bad' && !closed);
         const lineCol = isBad ? '#ef4444' : colour || '#0b24a8';
         const midNode = isBad
             ? '<span class="lh-node lh-bad" aria-hidden="true">×</span>'
@@ -1173,7 +1196,13 @@ class PengeDash {
     }
 
     _renderJourneyTrack({ from = '', mid = '', to = '', mode = 'rail', walkMins = 0, isBike = false, isLive = false } = {}) {
-        const clean = s => this.escapeHtml(String(s || '').replace(/\s+(Underground|Rail|DLR|Overground)\s+Station$/i, '').slice(0, 18));
+        const clean = s => {
+            const raw = String(s || '')
+                .replace(/^(?:Home|Work)\s*\(([^)]+)\)$/i, '$1')
+                .replace(/\s+(Underground|Rail|DLR|Overground)\s+Station$/i, '')
+                .trim();
+            return this.escapeHtml(raw.length > 18 ? raw.slice(0, 17).replace(/[,\s(]+$/, '') + '…' : raw);
+        };
         const icon = isBike ? '🚲' : mode === 'bus' ? '🚌' : '🚆';
         const cls = isBike ? 'j-track bike' : 'j-track transit';
         const badge = isLive ? '<span class="jt-badge live">LIVE</span>' : '<span class="jt-badge est">EST</span>';
@@ -1181,7 +1210,7 @@ class PengeDash {
             ? `<span class="jt-walk-seg"><span class="jt-walk-lbl">🚶 ${walkMins}m</span><span class="jt-dots"></span></span>` : '';
         const midHtml = mid
             ? `<span class="jt-mid-stop"><span class="jt-node"></span><span class="jt-stop-lbl">${clean(mid)}</span></span>` : '';
-        return `<div class="${cls}" aria-hidden="true">
+        return `<div class="${cls}${mid ? ' has-mid' : ''}" aria-hidden="true">
             <div class="jt-line-row">
                 <span class="jt-node start"></span>
                 ${walkHtml}
@@ -1210,8 +1239,8 @@ class PengeDash {
         box.innerHTML = `<span class="pfa-icon" aria-hidden="true">▲</span><div class="pfa-items">${favIssues.map(line => {
             const state = JourneyNetworkMap.statusSummary(line);
             const name = LINE_META[line.id]?.name || line.name;
-            return `<button type="button" data-plan-fav-line="${this.escapeAttr(line.id)}"><b>${this.escapeHtml(name)}</b> <span class="pfa-status">${this.escapeHtml(state.text)}</span></button>`;
-        }).join('<span class="pfa-sep" aria-hidden="true">|</span>')}</div><span class="pfa-arrow" aria-hidden="true">→</span>`;
+            return `<button type="button" class="pfa-pill" data-plan-fav-line="${this.escapeAttr(line.id)}"><b>${this.escapeHtml(name)}</b> <span class="pfa-status">${this.escapeHtml(state.text)}</span></button>`;
+        }).join('')}</div><span class="pfa-arrow" aria-hidden="true">→</span>`;
         box.querySelectorAll('[data-plan-fav-line]').forEach(btn =>
             btn.addEventListener('click', () => this.openLineDetail(btn.dataset.planFavLine)));
     }
@@ -1363,7 +1392,7 @@ class PengeDash {
                 const colour = JourneyNetworkMap.networkLines.find(([id]) => id === line.id)?.[1] || '#556778';
                 const isFav = favIds.includes(line.id);
                 const name = LINE_META[line.id]?.name || line.name;
-                return `<div class="network-line-item"><button type="button" class="network-line-row" data-line-id="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span class="nlr-main"><b>${this.escapeHtml(name)}</b><small>${this.escapeHtml(gloss || (state.text === 'Good Service' ? 'No disruption reported by TfL' : 'Check service details'))}</small>${this._renderLineHealthSchematic(colour, state.tone)}</span><span class="network-status ${state.tone}">${this.escapeHtml(state.text)}</span><span aria-hidden="true">›</span></button><button type="button" class="network-line-star" data-fav-line="${this.escapeAttr(line.id)}" aria-pressed="${isFav}" aria-label="${isFav ? 'Remove' : 'Save'} ${this.escapeAttr(name)} ${isFav ? 'from' : 'to'} favourite lines">${isFav ? '★' : '☆'}</button></div>`;
+                return `<div class="network-line-item"><button type="button" class="network-line-row" data-line-id="${this.escapeAttr(line.id)}" style="--service-colour:${colour}"><span class="nlr-main"><b>${this.escapeHtml(name)}</b><small>${this.escapeHtml(gloss || (state.text === 'Good Service' ? 'No disruption reported by TfL' : 'Check service details'))}</small>${this._renderLineHealthSchematic(colour, state.tone, state.text)}</span><span class="network-status ${state.tone}">${this.escapeHtml(state.text)}</span><span aria-hidden="true">›</span></button><button type="button" class="network-line-star" data-fav-line="${this.escapeAttr(line.id)}" aria-pressed="${isFav}" aria-label="${isFav ? 'Remove' : 'Save'} ${this.escapeAttr(name)} ${isFav ? 'from' : 'to'} favourite lines">${isFav ? '★' : '☆'}</button></div>`;
             }).join('')}</section>`;
         }).join('') || '<p class="empty-hint">No services in this selection. Tap ☆ on any line to save it, or select another mode.</p>';
         target.querySelectorAll('[data-line-id]').forEach(button => button.addEventListener('click', () => this.openLineDetail(button.dataset.lineId)));
@@ -1772,7 +1801,7 @@ class PengeDash {
         const modeName = { tube: 'Tube', overground: 'Overground', dlr: 'DLR',
             'elizabeth-line': 'Elizabeth line', 'national-rail': 'National Rail', tram: 'Tram' };
         const items = [];
-        this.nearbyStations.forEach(st => {
+        [...this.nearbyStations].sort((a, b) => (a.distance || 0) - (b.distance || 0)).forEach(st => {
             const walk = Math.max(1, Math.round(st.distance / 80));
             const mode = this._stationMode(st);
             // "live" = TfL live mode OR we have departures (e.g. National Rail via Darwin)
@@ -2146,7 +2175,7 @@ class PengeDash {
                 const badge = g.indicator ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(g.indicator)}</span>` : '';
                 const meta = `${g.walk} min walk${g.towards ? ` · towards ${this.escapeHtml(g.towards)}` : ''}`;
                 return `<section class="bus-stop-group">
-                    <button type="button" class="bus-stop-group-head" data-open-stop="${this.escapeAttr(g.id)}" data-open-stop-name="${this.escapeAttr(g.name)}">
+                    <button type="button" class="bus-stop-group-head" data-open-stop="${this.escapeAttr(g.id)}" data-open-stop-name="${this.escapeAttr(g.indicator ? `${g.name} (Stop ${g.indicator})` : g.name)}">
                         <span class="bus-stop-group-title"><strong>${badge}${this.escapeHtml(g.name)}</strong><small>${meta}</small></span>
                         <span class="bus-stop-group-board">Full board ›</span>
                     </button>
@@ -3218,15 +3247,14 @@ class PengeDash {
                 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
             ];
         } else {
-            // Vibrant Citymapper-like Transit basemap (green parks, warm roads, blue station names)
-            // with clean Esri World Street / Dark Gray & OSM fallbacks (zero API key required).
-            primaryUrl = 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png';
-            attribution = '&copy; OpenStreetMap France &copy; OpenStreetMap contributors';
+            // Crisp English basemap (Esri World Street Map) with OSM & Dark Gray fallbacks
+            primaryUrl = dark
+                ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+                : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+            attribution = '&copy; Esri &copy; OpenStreetMap contributors';
             fallbacks = [
-                dark
-                    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-                    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-                'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
             ];
         }
         const layer = L.tileLayer(primaryUrl, { maxZoom, attribution }).addTo(map);
@@ -3354,10 +3382,12 @@ class PengeDash {
     _commuteDefaultDir() { return new Date().getHours() < 14 ? 'toWork' : 'toHome'; }  // AM → Work, PM → Home
 
     _commuteVerdict(lineIds = []) {
-        const ids = lineIds.length ? lineIds : ['windrush', 'jubilee', 'southern', 'thameslink'];
         const all = this._networkLines || [];
-        const tracked = ids.map(id => all.find(l => l.id === id)).filter(Boolean);
-        if (!tracked.length) return { cls: 'clear', text: 'Checking live line status for your commute…' };
+        if (!all.length) return { cls: 'clear', text: 'Checking live line status for your commute…' };
+        const defaults = ['windrush', 'jubilee', 'southern', 'thameslink'];
+        let tracked = (lineIds || []).map(id => all.find(l => l.id === id)).filter(Boolean);
+        if (!tracked.length) tracked = defaults.map(id => all.find(l => l.id === id)).filter(Boolean);
+        if (!tracked.length) return { cls: 'clear', text: '✓ Live TfL status checked' };
         const bad = tracked.filter(l => JourneyNetworkMap.statusSummary(l).tone === 'bad');
         const warn = tracked.filter(l => JourneyNetworkMap.statusSummary(l).tone === 'warn');
         const issues = [...bad, ...warn];
@@ -4600,7 +4630,15 @@ class PengeDash {
             document.querySelectorAll('[data-ts-mode]').forEach(b => {
                 b.classList.toggle('active', b.dataset.tsMode === this.journeyTimeIs);
             });
-            if (tsDateInput) tsDateInput.value = this.journeyCustomDate || '';
+            if (tsDateInput) {
+                if (this.journeyCustomDate) {
+                    tsDateInput.value = this.journeyCustomDate;
+                } else {
+                    const baseMs = Date.now() + ((this.journeyDayOffset ?? 0) * 86400000);
+                    const lp = londonParts(baseMs);
+                    tsDateInput.value = `${lp.year}-${lp.month}-${lp.day}`;
+                }
+            }
             renderTimelineScrubber();
         };
 
@@ -4766,11 +4804,11 @@ class PengeDash {
             this.updateTheme();
         });
 
-        // Background ambient animation Pause / Play toggle (WCAG 2.2.2)
+        // Background ambient animation toggle (On / Paused — consistent state label, WCAG 2.2.2)
         const motionBtn = document.getElementById('motion-toggle-btn');
         const applyMotionPref = (paused) => {
             document.body?.classList?.toggle('motion-paused', paused);
-            if (motionBtn) motionBtn.textContent = paused ? 'Play' : 'Pause';
+            if (motionBtn) motionBtn.textContent = paused ? 'Paused' : 'On';
         };
         try {
             applyMotionPref(localStorage.getItem('pengedash-bg-motion') === 'paused');
@@ -5586,6 +5624,19 @@ class PengeDash {
                 ? (opts.destPlace.postcode ? opts.destPlace.postcode.replace(/\s/g, '') : `${opts.destPlace.lat},${opts.destPlace.lon}`)
                 : (knownStation ? `${knownStation.lat},${knownStation.lon}` : encodeURIComponent(destination));
 
+            // Prevent accidental same-origin routing (e.g. Home (SE20) -> Home (SE20))
+            const normPlace = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+            const originNorm = normPlace(opts.originPlace?.label || (this.journeyOrigin === 'home' ? this.homeLabel() : (this.selectedOrigin?.label || '')));
+            const destNorm = normPlace(destination);
+            const sameLabel = !!(originNorm && destNorm && (originNorm === destNorm || (this.journeyOrigin === 'home' && destNorm === 'home')));
+            if (sameLabel && !opts.destParameter) {
+                resultsContainer.classList.remove('jp-loading-overlay');
+                resultsContainer.innerHTML = '<div class="journey-error">Starting point and destination are the same — choose another destination.</div>';
+                updateTime.textContent = 'Same origin and destination';
+                this._toast && this._toast('Choose a different destination');
+                return;
+            }
+
             let url = `https://api.tfl.gov.uk/Journey/JourneyResults/${from}/to/${to}`;
             if (CONFIG.TFL_APP_KEY) {
                 url += `?app_id=${CONFIG.TFL_APP_ID}&app_key=${CONFIG.TFL_APP_KEY}`;
@@ -5643,7 +5694,7 @@ class PengeDash {
                 const toPt = opts.destPlace?.lat != null ? opts.destPlace
                     : (lastLeg?.arrivalPoint?.lat != null ? { label: lastLeg.arrivalPoint.commonName || destination, lat: lastLeg.arrivalPoint.lat, lon: lastLeg.arrivalPoint.lon } : null);
                 if (fromPt && toPt) {
-                    const bProf = this.bikeProficiency === 'Easy' ? 'safety' : this.bikeProficiency === 'Fast' ? 'fastbike-lowtraffic' : 'trekking';
+                    const bProf = this.bikeProficiency === 'Easy' ? 'safety' : 'trekking';
                     const cargo = await this._fetchCargoBikeRoute(fromPt, toPt, bProf);
                     if (cargo) data.journeys = [cargo, ...(data.journeys || [])];
                 }
@@ -5731,8 +5782,9 @@ class PengeDash {
             // with the Details screen.
             const arrStr = new Date(journey.arrivalDateTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
             const status = this.routeStatus(journey);
+            const isBikeJourney = !!journey.isCargoBike || (journey.legs || []).some(l => l.mode?.id === 'cycle');
             const fareCost = (journey.fare && journey.fare.totalCost != null) ? journey.fare.totalCost : null;
-            const fare = fareCost != null ? `£${(fareCost / 100).toFixed(2)}` : (journey.isCargoBike ? 'Free' : '—');
+            const fare = fareCost != null ? `£${(fareCost / 100).toFixed(2)}` : (isBikeJourney ? 'Free' : '—');
             const fareWin = fareCost != null ? this._londonFareWindow(dep.getTime()) : null;
             const fareWinPill = fareWin
                 ? `<span class="fare-pill ${fareWin.isPeak ? 'peak' : 'offpeak'}">${fareWin.label}</span>` : '';
@@ -5754,25 +5806,27 @@ class PengeDash {
             const usualPlat = board && board.station ? this._usualPlatformHint(board.station, board.dest, board.direction) : null;
             const initialPlatHtml = usualPlat ? ` · <b class="rc-plat-badge--usual" title="Usual platform for this direction — check station board">Usually P${this.escapeHtml(usualPlat)}</b>` : '';
             const boardLineLabel = board && board.lineName ? `<b>${this.escapeHtml(board.lineName)}</b> at ` : 'at ';
+            const isFutureTrip = leaveMins > 90;
             const boardLine = board && board.station
                 ? `${busLineHint}<div class="route-board">🚉 Board ${boardLineLabel}<b>${this.escapeHtml(board.station)}</b><span class="jp-plat" data-fmt="short" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-station="${this.escapeAttr(board.station)}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}">${initialPlatHtml}</span></div>
-                    <div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-line-name="${this.escapeAttr(board.lineName || '')}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`
+                    ${isFutureTrip ? '' : `<div class="jp-next-trains" data-lat="${board.lat}" data-lon="${board.lon}" data-stop-id="${this.escapeAttr(board.naptanId || '')}" data-mode="${this.escapeAttr(board.mode || '')}" data-line-id="${this.escapeAttr(board.lineId || '')}" data-line-name="${this.escapeAttr(board.lineName || '')}" data-time="${this.escapeAttr(board.time)}" data-dest="${this.escapeAttr(board.dest || '')}" data-direction="${this.escapeAttr(board.direction || '')}" data-station="${this.escapeAttr(board.station)}"><div class="jp-nt-loading">🚉 Checking live trains from ${this.escapeHtml(board.station)}…</div></div>`}`
                 : busLineHint;
             const originShort = this._activeOriginLabel || (this.journeyOrigin === 'home' ? this.homeLabel() : 'Start');
             const firstWalkLeg = (journey.legs || []).find(l => l.mode?.id === 'walking');
             const firstWalkMin = firstWalkLeg ? Math.round(firstWalkLeg.duration || 0) : 0;
+            const bikeDistKm = journey.cargoMeta?.km || (isBikeJourney ? (((journey.legs || []).reduce((s, l) => s + (Number(l.distance) || 0), 0)) / 1000).toFixed(1) : '');
             const visualTrack = typeof this._renderJourneyTrack === 'function'
                 ? this._renderJourneyTrack({
                     from: originShort,
-                    mid: board?.station || '',
+                    mid: isBikeJourney ? '' : (board?.station || ''),
                     to: destination,
                     mode: board?.mode === 'bus' ? 'bus' : 'rail',
                     walkMins: firstWalkMin,
-                    isBike: !!journey.isCargoBike,
+                    isBike: isBikeJourney,
                     isLive: false
                 }) : '';
             return `
-                <div class="route-card ${tag ? tag.cls : ''}" data-index="${index}">
+                <div class="route-card ${tag ? tag.cls : ''}" data-index="${index}" role="button" tabindex="0">
                     ${tag ? `<span class="route-tag">${tag.label}</span>` : ''}
                     <div class="route-top">
                         <div>
@@ -5792,7 +5846,7 @@ class PengeDash {
                         : `<b class="route-leave-mins" data-due="${dep.getTime()}" data-sched-due="${dep.getTime()}" data-zero="now" data-prefix="in ">${leaveMins <= 0 ? 'now' : 'in ' + leaveMins + ' min'}</b>`} <span class="route-leave-tag sched" data-role="route-leave-tag">sched</span> · <span class="route-dep-time">${depStr}</span>–${arrStr}</div>
                     <div class="route-foot">
                         <span class="route-foot-item">💷 ${fare}${fareWinPill}${savingsPill}</span>
-                        <span class="route-foot-item">${journey.cargoMeta ? `🚲 ${this.escapeHtml(journey.cargoMeta.km)} km` : `🚶 ${walkTotal} min`}</span>
+                        <span class="route-foot-item">${isBikeJourney && Number(bikeDistKm) > 0 ? `🚲 ${this.escapeHtml(bikeDistKm)} km` : `🚶 ${walkTotal} min`}</span>
                         <span class="route-foot-item">›  Details</span>
                     </div>
                 </div>`;
@@ -6357,8 +6411,8 @@ class PengeDash {
         const map = this._detailMap = L.map('jd-map', { scrollWheelZoom: false });
         const useBikeTiles = !!journey.isCargoBike || (journey.legs || []).some(l => l.mode?.id === 'cycle');
         this._createMapTileLayer(map, () => { if (this._detailMap === map) status.textContent = 'Some map tiles could not load. Route steps remain available in Journey.'; }, useBikeTiles ? 'bike' : 'transit');
-        const bounds = L.latLngBounds(points).pad(0.12);
-        const fit = () => { map.invalidateSize(); map.fitBounds(bounds, { maxZoom: 16 }); };
+        const bounds = L.latLngBounds(points).pad(0.14);
+        const fit = () => { map.invalidateSize(); map.fitBounds(bounds, { maxZoom: 16, padding: [32, 32] }); };
         this._detailMapFit = fit;
         let stop = 0;
         legs.forEach((leg, index) => {
@@ -6382,6 +6436,7 @@ class PengeDash {
             this._detailMapObserver.observe(document.getElementById('jd-map'));
         }
         fit();
+        setTimeout(fit, 160);
     }
 
     // Trim one journey to exactly what displayRouteOptions, showJourneyDetail,
@@ -7081,8 +7136,8 @@ class PengeDash {
             <div class="live-progress">Leg ${activeIndex + 1} of ${segments.length}</div>
             <div class="live-trip-visual card" aria-label="Live journey progress">
                 <div class="lt-stops-head">
-                    <span>${this.escapeHtml(shortStop(segments[0]?.fromName || this._journeyDetailOrigin || 'Start'))}</span>
-                    <span>${this.escapeHtml(shortStop(segments[segments.length - 1]?.toName || destination || 'Finish'))}</span>
+                    <span>${this.escapeHtml(shortStop(this._journeyDetailOrigin || this.homeLabel() || segments[0]?.fromName || 'Start'))}</span>
+                    <span>${this.escapeHtml(shortStop(destination || segments[segments.length - 1]?.toName || 'Finish'))}</span>
                 </div>
                 <div class="lt-track">${trackNodesHtml}</div>
                 <div class="lt-action-banner">${liveActionBanner}</div>
@@ -7179,12 +7234,16 @@ class PengeDash {
         const boarding = !Number.isFinite(departure) || now < departure;
         if (boarding) {
             const minsToDep = Number.isFinite(departure) ? Math.max(0, Math.round((departure - now) / 60000)) : null;
+            const depTimingText = minsToDep == null ? ''
+                : minsToDep > 90
+                    ? ` · Departs ${this._departureClock(segment.departureTime)}${new Date(departure).toDateString() !== new Date(now).toDateString() ? ' tomorrow' : ''}`
+                    : ` · ${minsToDep} min`;
             const dir = helper && typeof helper.directionLabel === 'function' ? helper.directionLabel(segment.direction, segment.toName) : null;
             const stopBit = boardLetter ? `Stop ${boardLetter}` : (segment.fromName || 'your stop');
             return `<div class="live-pinned-card ride" data-live-role="board">
                 <div class="live-pinned-kicker">Board</div>
                 <div class="live-pinned-action">Board the ${this.escapeHtml(route)}${dir ? ' ' + this.escapeHtml(dir) : ''}</div>
-                <div class="live-pinned-meta">${this.escapeHtml(stopBit)}${minsToDep != null ? ` · ${minsToDep} min` : ''}</div>
+                <div class="live-pinned-meta">${this.escapeHtml(stopBit)}${this.escapeHtml(depTimingText)}</div>
             </div>`;
         }
         const stops = helper && typeof helper.stopsRemaining === 'function' ? helper.stopsRemaining(segment, now) : segment.stopCount;

@@ -2119,6 +2119,8 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
 .ri-caption { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); }
 [data-theme="dark"] .ri-caption { color: #82a8ff; }
 .ri-swap {
+    align-self: stretch;
+    height: auto;
     background: var(--card);
     color: var(--blue);
     border: 1.5px solid var(--blue);
@@ -2149,9 +2151,12 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
 [data-theme="dark"] .ed-kicker { color: #82a8ff; }
 #journey-quick-picks.quick-chips {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     margin-top: 0;
+}
+@media (min-width: 480px) {
+    #journey-quick-picks.quick-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 #journey-quick-picks .chip {
     background: var(--card);
@@ -2166,7 +2171,13 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     justify-content: flex-start;
     gap: 5px;
     min-height: 36px;
+    min-width: 0;
     overflow: hidden;
+}
+[data-theme="dark"] .chip-x,
+[data-theme="dark"] .saved-item-x {
+    background: #2b3556;
+    color: #e6eeff;
 }
 #journey-quick-picks .chip .chip-x { margin-left: auto; flex-shrink: 0; }
 .chip-node {
@@ -2229,19 +2240,21 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
 [data-theme="dark"] .plan-fav-alert:not(:empty) { color: #fecaca; }
 .pfa-icon { color: var(--red); font-size: 14px; font-weight: 900; flex-shrink: 0; }
 .pfa-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.plan-fav-alert button {
-    border: 0;
-    background: transparent;
-    padding: 0;
+.plan-fav-alert button.pfa-pill {
+    border: 1px solid rgba(239, 78, 62, 0.35);
+    background: rgba(255, 255, 255, 0.7);
+    border-radius: 7px;
+    padding: 3px 8px;
     color: inherit;
     font: inherit;
-    font-size: 12px;
+    font-size: 11.5px;
     text-transform: uppercase;
     letter-spacing: 0.02em;
     display: inline-flex;
     align-items: center;
     gap: 5px;
 }
+[data-theme="dark"] .plan-fav-alert button.pfa-pill { background: rgba(255, 255, 255, 0.08); }
 .plan-fav-alert button b { color: var(--blue); font-weight: 800; }
 [data-theme="dark"] .plan-fav-alert button b { color: #fff; }
 .pfa-status { color: var(--red); font-weight: 800; }
@@ -2531,7 +2544,13 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 9px; font-weight: 900; line-height: 1;
 }
-.lh-node.lh-warn,
+.j-track.has-mid .jt-line-row { padding: 10px 0 18px; }
+.lh-node.lh-warn {
+    width: 15px; height: 15px;
+    border-color: var(--amber);
+    background: var(--amber);
+    color: #fff;
+}
 .lh-node.lh-bad {
     width: 15px; height: 15px;
     border-color: var(--red);
