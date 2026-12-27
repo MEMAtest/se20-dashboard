@@ -286,3 +286,44 @@ test('_jIcon returns bespoke 24px SVG pictograms and editorial Nearby/Saved/Line
     assert.match(html, /id="buffer-toggle-btn"/);
     assert.match(html, /class="ed-coral-arc"/);
 });
+
+test('_noTrainsReason distinguishes Birkbeck Sunday no-service, late-night no-more-trains, and genuine outages', () => {
+    const context = { document: { addEventListener() {} } };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+
+    // Sunday 21:00 London time -> Birkbeck reports no Sunday service
+    const sunEve = Date.parse('2026-12-27T21:00:00Z');
+    assert.match(app._noTrainsReason({ crs: 'BIK', name: 'Birkbeck' }, { now: sunEve }), /No trains running today/i);
+
+    // Late night 01:15 London time -> No more trains tonight
+    const lateNight = Date.parse('2026-12-28T01:15:00Z');
+    assert.match(app._noTrainsReason({ crs: 'ANZ', name: 'Anerley' }, { now: lateNight }), /No more trains tonight/i);
+
+    // Daytime Monday 10:00 checked empty -> No trains running right now
+    const monMorning = Date.parse('2026-12-28T10:00:00Z');
+    assert.match(app._noTrainsReason({ crs: 'ANZ', name: 'Anerley' }, { checked: true, now: monMorning }), /No trains running right now/i);
+
+    // Daytime Monday 10:00 unchecked error -> Live times unavailable
+    assert.match(app._noTrainsReason({ crs: 'ANZ', name: 'Anerley' }, { board: { error: true }, checked: false, now: monMorning }), /Live times unavailable/i);
+});
+
+test('_reverseGeocodeStreet resolves road and postcode district from Nominatim and CSS locks horizontal swipe overflow', async () => {
+    const context = {
+        document: { addEventListener() {} },
+        AbortSignal: globalThis.AbortSignal,
+        fetch: async () => ({
+            ok: true,
+            json: async () => ({ address: { road: 'Tremaine Road', postcode: 'SE20 7UA' } })
+        })
+    };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+    const info = await app._reverseGeocodeStreet(51.4085, -0.0568);
+    assert.equal(info.road, 'Tremaine Road');
+    assert.equal(info.label, 'Tremaine Road, SE20');
+
+    const css = read('styles.css');
+    assert.match(css, /overflow-x:\s*clip;/);
+    assert.match(css, /overscroll-behavior-x:\s*none;/);
+});

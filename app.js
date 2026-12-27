@@ -393,19 +393,23 @@ class PengeDash {
     updateHeaderLocation() {
         const el = document.getElementById('header-location');
         if (el && this.home) {
-            // Show the postcode district (e.g. "SE20") or label
-            const pc = (this.home.postcode || '').toUpperCase();
-            const district = pc.split(' ')[0] || this.home.label || 'Home';
-            // The header already shows its own 📍 icon (index.html .location-pin) —
-            // a GPS-derived label ("📍 Near Gipsy Hill") carries its own pin too, so
-            // strip it here or the header renders a duplicated "📍 📍 Near ...".
-            el.textContent = district.replace(/^📍\s*/, '');
+            // When using live phone GPS, show the reverse-geocoded street name (e.g. "Tremaine Road");
+            // when using Saved Home, show the postcode district (e.g. "SE20").
+            const cleanLbl = String(this.home.label || '').replace(/^📍\s*/, '').trim();
+            if (this.home.isCurrentLocation && cleanLbl && !/^current\s+(location|area)$/i.test(cleanLbl)) {
+                const shortStreet = cleanLbl.split(',')[0].trim();
+                el.textContent = shortStreet.length > 22 ? shortStreet.slice(0, 21) + '…' : shortStreet;
+            } else {
+                const pc = (this.home.postcode || '').toUpperCase();
+                const district = pc.split(' ')[0] || cleanLbl || 'Home';
+                el.textContent = district;
+            }
         }
         const homeBtn = document.getElementById('origin-home');
         if (homeBtn) {
             const saved = this.savedHome || this.home || CONFIG.DEFAULT_HOME;
             const pc = (saved?.postcode || '').toUpperCase().trim();
-            homeBtn.textContent = pc ? `⌂ Home · ${pc}` : '⌂ Saved Home';
+            homeBtn.textContent = pc ? `Home · ${pc}` : 'Saved Home';
         }
     }
 
@@ -594,18 +598,27 @@ class PengeDash {
         home.userSet = opts.isCurrentLocation ? !!(this.home && this.home.userSet)
             : (opts.persist !== false ? true : !!(this.home && this.home.userSet));
 
-        // Detect nearby (widen radius once if empty)
+        // Detect nearby + reverse-geocode street name in parallel for live GPS fixes
+        const streetLookup = opts.isCurrentLocation && (!input || !input.label || input.label === 'Current area')
+            ? this._reverseGeocodeStreet(home.lat, home.lon).catch(() => null)
+            : Promise.resolve(null);
         let nearby = await this.detectNearby(home.lat, home.lon);
         if (nearby.stations.length === 0) {
             nearby = await this.detectNearby(home.lat, home.lon, CONFIG.NEARBY.stationRadius * 2);
         }
+        const streetInfo = await streetLookup;
         if (revision !== this._locationRevision) return null;
 
-        // For a live GPS fix, name the location from the nearest detected stop
-        // (reuses the detection above — no extra geocode round-trip).
+        // Name live GPS locations with the actual street (e.g. "Tremaine Road, SE20"),
+        // falling back to the nearest detected stop if street lookup is unavailable.
         if (opts.isCurrentLocation && (!input || !input.label || input.label === 'Current area')) {
-            const nearest = nearby.stations[0] || nearby.busStops[0];
-            home.label = nearest ? `📍 Near ${nearest.name}` : 'Current location';
+            if (streetInfo?.label) {
+                home.label = streetInfo.label;
+                if (streetInfo.postcode && !home.postcode) home.postcode = streetInfo.postcode;
+            } else {
+                const nearest = nearby.stations[0] || nearby.busStops[0];
+                home.label = nearest ? `Near ${nearest.name}` : 'Current location';
+            }
         }
 
         this.home = home;
@@ -725,6 +738,60 @@ class PengeDash {
     }
 
     // ==================== NEARBY SCREEN ====================
+    _londonClockInfo(now = Date.now()) {
+        try {
+            const parts = {};
+            new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Europe/London', weekday: 'short', hour: '2-digit', hour12: false
+            }).formatToParts(new Date(now)).forEach(p => { parts[p.type] = p.value; });
+            return { weekday: parts.weekday || '', hour: parseInt(parts.hour || '12', 10) % 24 };
+        } catch (_) { return { weekday: '', hour: 12 }; }
+    }
+
+    _noTrainsReason(st, { board = null, checked = false, now = Date.now() } = {}) {
+        const { weekday, hour } = this._londonClockInfo(now);
+        const crs = String(st?.crs || '').toUpperCase();
+        const id = String(st?.id || '');
+        const name = String(st?.name || '');
+        const isBirkbeck = crs === 'BIK' || id === '910GBIRKBCK' || /\bbirkbeck\b/i.test(name);
+        if (isBirkbeck && weekday === 'Sun') {
+            return 'No trains running today (Mon–Sat rail service)';
+        }
+        const lateNight = hour >= 23 || hour < 5;
+        if (lateNight && (checked || !board || board.error || (board.deps && !board.deps.length))) {
+            return 'No more trains tonight';
+        }
+        if (checked && (!board || !board.error)) {
+            return 'No trains running right now';
+        }
+        if (board && !board.error && Array.isArray(board.deps) && !board.deps.length) {
+            return 'No trains running right now';
+        }
+        return 'Live times unavailable';
+    }
+
+    async _reverseGeocodeStreet(lat, lon) {
+        if (!Number.isFinite(+lat) || !Number.isFinite(+lon) || typeof fetch !== 'function') return null;
+        this._streetGeoCache = this._streetGeoCache || new Map();
+        const key = `${(+lat).toFixed(4)},${(+lon).toFixed(4)}`;
+        if (this._streetGeoCache.has(key)) return this._streetGeoCache.get(key);
+        try {
+            const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent((+lat).toFixed(6))}&lon=${encodeURIComponent((+lon).toFixed(6))}&zoom=17`;
+            const res = await fetch(url, { signal: AbortSignal.timeout(3500), headers: { Accept: 'application/json' } });
+            if (!res.ok) return null;
+            const data = await res.json();
+            const a = data?.address || {};
+            const road = a.road || a.pedestrian || a.footway || a.residential || a.path || a.neighbourhood || a.suburb || '';
+            const pc = String(a.postcode || '').trim().toUpperCase();
+            const outcode = pc ? pc.split(/\s+/)[0] : '';
+            if (!road && !outcode) return null;
+            const label = road && outcode ? `${road}, ${outcode}` : (road || outcode);
+            const result = { road, postcode: pc, outcode, label };
+            this._streetGeoCache.set(key, result);
+            return result;
+        } catch (_) { return null; }
+    }
+
     _stationMode(st) {
         const m = st.modes || [];
         return m.includes('tube') ? 'tube' : m.includes('overground') ? 'overground'
@@ -877,7 +944,7 @@ class PengeDash {
             if (!board) {
                 body = '<div class="ln-dep ln-muted">Checking live trains…</div>';
             } else if (!TransitData.freshBoard(board, now)) {
-                body = '<div class="ln-dep ln-muted">Live trains unavailable — retrying</div>';
+                body = `<div class="ln-dep ln-muted">${this.escapeHtml(this._noTrainsReason(st, { board, now }))}</div>`;
             } else {
                 const all = (board.deps || []).map(d => {
                     const clock = d.exp || d.sched;
@@ -895,9 +962,7 @@ class PengeDash {
                     if (next) upcoming.push(next);
                 }
                 if (!upcoming.length) {
-                    body = board.error
-                        ? '<div class="ln-dep ln-muted">Live trains unavailable — retrying</div>'
-                        : '<div class="ln-dep ln-muted">No upcoming departures on this board</div>';
+                    body = `<div class="ln-dep ln-muted">${this.escapeHtml(this._noTrainsReason(st, { board, checked: true, now }))}</div>`;
                 } else {
                     body = upcoming.map(d => {
                         let late = 0;
@@ -1911,24 +1976,27 @@ class PengeDash {
                     const dest = (d.line ? `${d.line} · ` : '') + (d.dest || 'Departure');
                     const statusBadge = catch_.label
                         ? `<span class="nd-catch ${catch_.tier}">${this.escapeHtml(catch_.label)}</span>` : '';
-                    return `<span class="nd-dep-row ${catch_.tier}"><span class="nd-dep-left">${this._jIcon(mode, 14)}<span class="nd-dep-dest">${this.escapeHtml(dest)}</span></span>${plat}${statusBadge}<span class="nd-due ${catch_.tier === 'too-late' ? 'missed' : d.mins <= 3 ? 'urgent' : ''}">${dueTxt}</span></span>`;
+                    return `<span class="nd-dep-row ${catch_.tier}"><span class="nd-dep-left">${this._jIcon(mode, 14)}<span class="nd-dep-dest">${this.escapeHtml(dest)}</span></span><span class="nd-dep-mid">${plat}${statusBadge}</span><span class="nd-due ${catch_.tier === 'too-late' ? 'missed' : d.mins <= 3 ? 'urgent' : ''}">${dueTxt}</span></span>`;
                 }).join('') + '</span>';
             } else {
-                nextHtml = `<span class="ni-next-empty">${this._jIcon('unavailable', 14)} <span>${st.liveBoardChecked ? 'NO DEPARTURES DUE' : 'LIVE TIMES UNAVAILABLE'}</span></span>`;
+                const reason = this._noTrainsReason(st, { checked: !!st.liveBoardChecked });
+                nextHtml = `<span class="ni-next-empty nd-empty-row">${this._jIcon('unavailable', 14)} <span>${this.escapeHtml(reason)}</span></span>`;
             }
             const distLabel = this._formatDistance(st.distance);
             items.push(`
                 <button class="nearby-item nd-station-row" title="${this.escapeAttr(`${st.name} · ~${walk} min walk · ${distLabel} away`)}" data-distance="${st.distance}" data-modes="${this.escapeAttr((st.modes || []).join(' '))}" data-station-id="${this.escapeAttr(st.id)}" data-station-name="${this.escapeAttr(st.name)}">
                     <span class="nd-st-col">
-                        <span class="ni-name">${this.escapeHtml(st.name)}</span>
-                        <span class="ni-sub">${this._jIcon('walk', 12)} ${walk} MIN WALK · ${this.escapeHtml(distLabel)}</span>
+                        <span class="nd-st-top">
+                            <span class="ni-name">${this.escapeHtml(st.name)}</span>
+                            <span class="ni-sub">${this._jIcon('walk', 12)} ${walk} MIN · ${this.escapeHtml(distLabel)}</span>
+                        </span>
                     </span>
                     <span class="nd-dep-col">${nextHtml}</span>
                 </button>`);
         });
         this.nearbyBusStops.forEach(stop => {
             const walk = Math.max(1, Math.round(stop.distance / 80));
-            const towards = stop.towards ? `towards ${stop.towards}` : '';
+            const towards = stop.towards ? `Towards ${stop.towards}` : '';
             const arrivals = (this.busStopData && this.busStopData[stop.id]) || [];
             let nextHtml = '';
             if (arrivals.length) {
@@ -1944,18 +2012,23 @@ class PengeDash {
                     const statusBadge = stCatch.label
                         ? `<span class="nd-catch ${tier}">${this.escapeHtml(tier === 'too-late' ? 'Too late' : stCatch.label)}</span>` : '';
                     const dueTxt = catch_.displayMins <= 0 ? 'DUE' : `${catch_.displayMins} MIN`;
-                    return `<span class="nd-dep-row ${tier}"><span class="nd-dep-left">${this._jIcon('bus', 14)}<span class="nd-plat">${this.escapeHtml(d.line)}</span><span class="nd-dep-dest">${this.escapeHtml(d.dest)}</span></span>${statusBadge}<span class="nd-due ${tier === 'too-late' ? 'missed' : catch_.displayMins <= 3 ? 'urgent' : ''}" data-due="${dueEpoch}">${dueTxt}</span></span>`;
+                    return `<span class="nd-dep-row ${tier}"><span class="nd-dep-left">${this._jIcon('bus', 14)}<span class="nd-plat">${this.escapeHtml(d.line)}</span><span class="nd-dep-dest">${this.escapeHtml(d.dest)}</span></span><span class="nd-dep-mid">${statusBadge}</span><span class="nd-due ${tier === 'too-late' ? 'missed' : catch_.displayMins <= 3 ? 'urgent' : ''}" data-due="${dueEpoch}">${dueTxt}</span></span>`;
                 }).join('') + '</span>';
             } else {
-                nextHtml = `<span class="ni-next-empty">${this._jIcon('unavailable', 14)} <span>NO LIVE TIMES</span></span>`;
+                const { hour } = this._londonClockInfo();
+                const busEmpty = (hour >= 23 || hour < 5) ? 'No night buses due right now' : 'No buses due right now';
+                nextHtml = `<span class="ni-next-empty nd-empty-row">${this._jIcon('unavailable', 14)} <span>${busEmpty}</span></span>`;
             }
             const stopDistLabel = this._formatDistance(stop.distance);
-            const stopLetterBadge = stop.indicator ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(String(stop.indicator).replace(/^Stop\s+/i, '').trim())}</span> ` : '';
+            const stopLetterBadge = stop.indicator ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(String(stop.indicator).replace(/^Stop\s+/i, '').trim())}</span>` : '';
             items.push(`
                 <button class="nearby-item nd-station-row" title="${this.escapeAttr(`${stop.name} · ~${walk} min walk · ${stopDistLabel} away`)}" data-distance="${stop.distance}" data-modes="bus" data-busstop-id="${this.escapeAttr(stop.id)}" data-busstop-name="${this.escapeAttr(stop.name)}">
                     <span class="nd-st-col">
-                        <span class="ni-name">${stopLetterBadge}${this.escapeHtml(stop.name)}</span>
-                        <span class="ni-sub">${this._jIcon('walk', 12)} ${walk} MIN WALK · ${this.escapeHtml(stopDistLabel)}${towards ? ' · ' + this.escapeHtml(towards) : ''}</span>
+                        <span class="nd-st-top">
+                            <span class="ni-name">${stopLetterBadge}${this.escapeHtml(stop.name)}</span>
+                            <span class="ni-sub">${this._jIcon('walk', 12)} ${walk} MIN · ${this.escapeHtml(stopDistLabel)}</span>
+                        </span>
+                        ${towards ? `<span class="nd-st-towards">${this.escapeHtml(towards)}</span>` : ''}
                     </span>
                     <span class="nd-dep-col">${nextHtml}</span>
                 </button>`);
@@ -2469,7 +2542,8 @@ class PengeDash {
             el.innerHTML = `<div class="no-data">🚂 Loading live National Rail departures — check back in a moment.<br><br>
                 <a href="https://www.nationalrail.co.uk/live-trains/departures/" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600;">Check National Rail live times ↗</a></div>`;
         } else if (data.length === 0) {
-            el.innerHTML = '<div class="no-data">No live departures right now</div>';
+            const msg = isBus ? 'No buses due right now' : this._noTrainsReason({ id, name }, { checked: true });
+            el.innerHTML = `<div class="no-data">${this.escapeHtml(msg)}</div>`;
         } else {
             const rows = data.slice(0, 8);
             // Frequency per group — line for buses, destination for trains — shown once
@@ -5733,7 +5807,9 @@ class PengeDash {
                 // actually routed from, not the (possibly since-changed) flag.
                 const hereIsHome = usingHere && this.currentLocation &&
                     this._isNearHome(this.currentLocation.lat, this.currentLocation.lon);
-                this._activeOriginLabel = usingHere ? (hereIsHome ? 'Phone location near Home' : 'Phone location') : this.homeLabel();
+                this._activeOriginLabel = usingHere
+                    ? (this.currentLocation?.label || (hereIsHome ? 'Phone location near Home' : 'Phone location'))
+                    : this.homeLabel();
             }
             // Explicit destination place (commute boards) → use coords/postcode, which
             // TfL resolves without disambiguation. Otherwise resolve the typed string.
@@ -7659,17 +7735,34 @@ class PengeDash {
             this._geoUnavailable = false;
             setFrom('Phone location');
             this._originStatus(`Phone fix accurate to approximately ${Math.ceil(fix.accuracy)} m. Refreshed before routing when older than 2 minutes. No background tracking.`);
-            // Routing depends ONLY on the coordinates set above. The label below is
-            // best-effort and resolved out of band so a hung TfL lookup can never
-            // wedge callers (e.g. planJourney) awaiting this fix.
-            if (this._isNearHome(this.currentLocation.lat, this.currentLocation.lon)) {
-                setFrom(`Phone location near ${this.homeLabel()}`);
-                return;
-            }
+            // Routing depends ONLY on the coordinates set above. Resolve the user's real
+            // street name (e.g. "Tremaine Road, SE20") out of band so Plan From displays
+            // their actual road even when close to Home.
             const location = this.currentLocation;
-            this.reverseGeocode(location)
-                .then(locationName => { if (this.currentLocation === location) setFrom(`Phone: ${locationName}`); })
-                .catch(() => { /* label stays as-is; coordinates already usable */ });
+            this._reverseGeocodeStreet(location.lat, location.lon)
+                .then(street => {
+                    if (this.currentLocation !== location) return;
+                    if (street?.label) {
+                        location.label = street.label;
+                        setFrom(`Phone · ${street.label}`);
+                        return;
+                    }
+                    if (this._isNearHome(location.lat, location.lon)) {
+                        setFrom(`Phone location near ${this.homeLabel()}`);
+                        return;
+                    }
+                    return this.reverseGeocode(location).then(locationName => {
+                        if (this.currentLocation === location && locationName) {
+                            location.label = locationName;
+                            setFrom(`Phone · ${locationName}`);
+                        }
+                    });
+                })
+                .catch(() => {
+                    if (this.currentLocation === location && this._isNearHome(location.lat, location.lon)) {
+                        setFrom(`Phone location near ${this.homeLabel()}`);
+                    }
+                });
         } catch (error) {
             console.error('Geolocation error:', error);
             if (this.journeyOrigin !== 'here') return;
@@ -7926,15 +8019,18 @@ class PengeDash {
             .trim();
     }
 
-    _cmStationIcon(st, mode, nextMins) {
+    _cmStationIcon(st, mode, nextMins, catchTier = '') {
         const icon = this._modeEmoji(mode);
         const shortName = this._shortMapLabel(st.name);
         const minsBadge = Number.isFinite(nextMins) && nextMins >= 0
             ? `<span class="cm-pin-mins${nextMins <= 3 ? ' urgent' : ''}">${nextMins <= 0 ? 'due' : nextMins + 'm'}</span>` : '';
         const selected = this._peekStopId === st.id ? ' selected' : '';
+        const catchCls = catchTier === 'leave-in' ? ' cm-pin--catch-ok'
+            : catchTier === 'leave-now' ? ' cm-pin--catch-now'
+            : catchTier === 'too-late' ? ' cm-pin--catch-miss' : '';
         return L.divIcon({
             className: 'cm-pin-wrap',
-            html: `<div class="cm-pin cm-pin--${mode}${selected}"><span>${icon}</span><span class="cm-pin-name">${this.escapeHtml(shortName)}</span>${minsBadge}</div>`,
+            html: `<div class="cm-pin cm-pin--${mode}${catchCls}${selected}"><span>${icon}</span><span class="cm-pin-name">${this.escapeHtml(shortName)}</span>${minsBadge}</div>`,
             iconSize: [0, 0],
             iconAnchor: [0, 0]
         });
@@ -8035,6 +8131,23 @@ class PengeDash {
         const distText = this._formatDistance(item.distMeters);
         const fromWho = this.home?.isCurrentLocation ? 'from you' : 'from Home';
         const deps = (item.deps || []).slice(0, 3);
+        const bufMins = this._boardingBuffer();
+        const firstNumeric = deps.find(d => !d.cancelled && Number.isFinite(d.mins));
+        const bestCatchable = deps.find(d => !d.cancelled && Number.isFinite(d.mins) && this._stationCatchability(d.mins, item.walk).catchable) || firstNumeric;
+        const heroCatch = bestCatchable ? this._stationCatchability(bestCatchable.mins, item.walk) : { tier: 'unknown', label: '' };
+        const catchPillText = heroCatch.tier === 'leave-in' ? 'CAN CATCH'
+            : heroCatch.tier === 'leave-now' ? 'LEAVE NOW'
+            : heroCatch.tier === 'too-late' ? 'CANNOT CATCH' : '';
+        const catchPillHtml = catchPillText
+            ? `<span class="nmp-catch-pill ${heroCatch.tier}">${catchPillText}</span>` : '';
+        const totalNeeded = item.walk + bufMins;
+        const breakdownHtml = bestCatchable
+            ? `<div class="nmp-breakdown">
+                <div><span class="nmp-bk">DEPARTURE IN</span><b class="nmp-bv">${bestCatchable.mins <= 0 ? 'DUE' : `${bestCatchable.mins} MIN`}</b></div>
+                <div><span class="nmp-bk">WALK</span><b class="nmp-bv">${item.walk} MIN</b></div>
+                <div><span class="nmp-bk">BUFFER</span><b class="nmp-bv">${bufMins} MIN</b></div>
+                <div><span class="nmp-bk">NEEDED</span><b class="nmp-bv">${totalNeeded} MIN</b></div>
+            </div>` : '';
         const depsHtml = deps.length
             ? deps.map(d => {
                 const dest = (item.isBus && d.line ? `${d.line} → ` : (d.line ? `${d.line} · ` : '')) + (d.dest || 'Departure');
@@ -8045,20 +8158,18 @@ class PengeDash {
                 const badge = catch_.label ? `<span class="nd-catch ${catch_.tier}">${this.escapeHtml(catch_.label)}</span>` : '';
                 return `<div class="nmp-dep ${catch_.tier}"><span class="nmp-dep-dest">${this._jIcon(item.isBus ? 'bus' : item.mode, 13)} ${this.escapeHtml(dest)}</span>${plat}${badge}<span class="nmp-dep-mins${catch_.tier === 'too-late' ? ' missed' : Number.isFinite(d.mins) && d.mins <= 3 ? ' urgent' : ''}">${this.escapeHtml(mins)}</span></div>`;
             }).join('')
-            : `<div class="nmp-dep"><span class="nmp-dep-dest">${this._jIcon('unavailable', 13)} Tap Live board to check departures</span></div>`;
-        const peekTrack = deps[0]?.dest && typeof this._renderJourneyTrack === 'function'
-            ? this._renderJourneyTrack({ from: item.name, to: deps[0].dest, mode: item.isBus ? 'bus' : 'rail', isBike: false, isLive: false }) : '';
+            : `<div class="nmp-dep"><span class="nmp-dep-dest">${this._jIcon('unavailable', 13)} ${this.escapeHtml(item.isBus ? 'No buses due right now' : this._noTrainsReason(item, { checked: true }))}</span></div>`;
         box.hidden = false;
         box.innerHTML = `
             <div class="nmp-head">
-                <div>
-                    <h4 class="nmp-title">${stopBadge}${this.escapeHtml(item.name)}</h4>
-                    <p class="nmp-dist">${this._jIcon('walk', 12)} ~${item.walk} min walk · ${this.escapeHtml(distText)} ${fromWho}</p>
+                <div class="nmp-head-main">
+                    <div class="nmp-title-row"><h4 class="nmp-title">${stopBadge}${this.escapeHtml(item.name)}</h4>${catchPillHtml}</div>
+                    <p class="nmp-dist">${this._jIcon('walk', 12)} Walking route · ~${item.walk} min · ${this.escapeHtml(distText)} ${fromWho}</p>
                 </div>
                 <button type="button" class="nmp-close" id="nmp-close" aria-label="Close station preview">&times;</button>
             </div>
+            ${breakdownHtml}
             <div class="nmp-deps">${depsHtml}</div>
-            ${peekTrack}
             <footer class="nmp-actions">
                 <button type="button" class="primary" id="nmp-route">${this._jIcon('route', 15)} PLAN ROUTE →</button>
                 <button type="button" id="nmp-board">Live board ›</button>
@@ -8094,9 +8205,9 @@ class PengeDash {
         }
         const center = [lat, lon];
 
-        // Walk-radius rings (~80 m/min): 5 min (400m) and 10 min (800m) with edge labels
-        [{ r: 400, label: '5 min walk' }, { r: 800, label: '10 min walk' }].forEach(c => {
-            L.circle(center, { radius: c.r, color: '#2f6bff', weight: 1.5, opacity: 0.55, fillColor: '#2f6bff', fillOpacity: 0.045, dashArray: '5 5' }).addTo(this.radiusLayer);
+        // Walk-radius catchment rings (~80 m/min): 5, 10, and 15 min walk
+        [{ r: 400, label: '5 min walk', op: 0.06 }, { r: 800, label: '10 min walk', op: 0.04 }, { r: 1200, label: '15 min walk', op: 0.025 }].forEach(c => {
+            L.circle(center, { radius: c.r, color: '#0b24a8', weight: 1.4, opacity: 0.45, fillColor: '#0b24a8', fillOpacity: c.op, dashArray: '5 5' }).addTo(this.radiusLayer);
             const northLat = lat + (c.r / 111320);
             L.marker([northLat, lon], {
                 interactive: false,
@@ -8128,10 +8239,13 @@ class PengeDash {
         const bounds = [center];
         const addItemMarker = (item) => {
             if (item.lat == null || item.lon == null || !Number.isFinite(+item.lat) || !Number.isFinite(+item.lon)) return;
-            const firstDep = (item.deps || []).find(d => !d.cancelled && Number.isFinite(d.mins) && d.mins >= 0);
+            const validDeps = (item.deps || []).filter(d => !d.cancelled && Number.isFinite(d.mins) && d.mins >= 0);
+            const catchableDep = validDeps.find(d => this._stationCatchability(d.mins, item.walk).catchable);
+            const displayDep = catchableDep || validDeps[0];
+            const catchTier = displayDep ? this._stationCatchability(displayDep.mins, item.walk).tier : '';
             const icon = item.isBus
-                ? this._cmBusIcon(item, firstDep?.mins, compactBusPins)
-                : this._cmStationIcon(item, item.mode, firstDep?.mins);
+                ? this._cmBusIcon(item, displayDep?.mins, compactBusPins)
+                : this._cmStationIcon(item, item.mode, displayDep?.mins, catchTier);
             const m = L.marker([+item.lat, +item.lon], {
                 icon,
                 title: `${item.name} · ~${item.walk} min walk · ${this._formatDistance(item.distMeters)}`,
