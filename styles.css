@@ -4355,3 +4355,70 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
+
+/* Item 2 & 3 Polish: Verified Live Guidance pill, 4-leg compact schematic, flat Plan commute & empty state */
+#screen-journey-live .live-progress.is-live-verified {
+    color: var(--green);
+}
+.live-vehicle-now {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 7px 10px;
+    margin-bottom: 8px;
+    background: var(--green-soft);
+    color: var(--green);
+    border-left: 3px solid var(--green);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+}
+.jd-schematic.compact {
+    overflow-x: visible;
+    gap: 0;
+}
+.jd-schematic.compact .jds-node-col {
+    min-width: 0;
+    flex: 0 1 56px;
+    max-width: 58px;
+}
+.jd-schematic.compact .jds-lbl { font-size: 7.5px; }
+.jd-schematic.compact .jds-dot { width: 10px; height: 10px; border-width: 2.5px; }
+.jd-schematic.compact .jds-seg {
+    min-width: 24px;
+    flex: 1 1 28px;
+    padding-top: 13px;
+}
+.jd-schematic.compact .jds-sub { font-size: 7.5px; }
+#screen-plan .commute-card {
+    background: transparent;
+    border: 0;
+    border-top: 1.5px solid var(--blue);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 12px 0;
+}
+#screen-plan .commute-tile {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--blue);
+    border-radius: 8px;
+    box-shadow: none;
+}
+#screen-plan .commute-tile.bike {
+    border-color: var(--line);
+    border-left: 3px solid var(--red);
+    background: var(--bg);
+}
+#screen-plan .empty-hint {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding: 12px 2px;
+    text-align: left;
+    color: var(--text-2);
+}

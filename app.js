@@ -776,8 +776,27 @@ class PengeDash {
         this._streetGeoCache = this._streetGeoCache || new Map();
         const key = `${(+lat).toFixed(4)},${(+lon).toFixed(4)}`;
         if (this._streetGeoCache.has(key)) return this._streetGeoCache.get(key);
+        const latQ = encodeURIComponent((+lat).toFixed(5));
+        const lonQ = encodeURIComponent((+lon).toFixed(5));
+        // Primary: edge-cached Worker endpoint (/api/reverse-geocode, 24h TTL per ~11m cell)
+        const canUseEdge = typeof location !== 'undefined' && /^https?:$/i.test(location.protocol || '');
+        if (canUseEdge) {
+            try {
+                const edgeRes = await fetch(`/api/reverse-geocode?lat=${latQ}&lon=${lonQ}`, {
+                    signal: AbortSignal.timeout(3500),
+                    headers: { Accept: 'application/json' }
+                });
+                if (edgeRes.ok) {
+                    const info = await edgeRes.json();
+                    if (info?.label) {
+                        this._streetGeoCache.set(key, info);
+                        return info;
+                    }
+                }
+            } catch (_) { /* fall back to direct Nominatim below */ }
+        }
         try {
-            const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent((+lat).toFixed(6))}&lon=${encodeURIComponent((+lon).toFixed(6))}&zoom=18`;
+            const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latQ}&lon=${lonQ}&zoom=18`;
             const res = await fetch(url, { signal: AbortSignal.timeout(3500), headers: { Accept: 'application/json' } });
             if (!res.ok) return null;
             const data = await res.json();
@@ -6531,7 +6550,7 @@ class PengeDash {
                 items.push({ mode: m, label, toNm });
             });
             if (!items.length) return '';
-            return `<div class="jd-schematic" aria-hidden="true">
+            return `<div class="jd-schematic${items.length >= 4 ? ' compact' : ''}" aria-hidden="true">
                 <div class="jds-node-col"><span class="jds-lbl">${this.escapeHtml(pts[0] || fromLabel)}</span><span class="jds-dot"></span></div>
                 ${items.map(it => {
                     const isW = it.mode === 'walking';
@@ -6947,6 +6966,7 @@ class PengeDash {
         this._journeyLiveManualOverride = false;
         this._journeyLiveAlertedIndex = null;
         this._journeyLiveExpanded = null;
+        this._journeyLiveTrack = null;
         this._busStopLetters = null;
     }
 
@@ -7392,28 +7412,35 @@ class PengeDash {
         const heroTarget = isFinalLeg
             ? `GET OFF AT ${shortStop(segment.toName || destination || 'DESTINATION')}`
             : shortStop(segment.toName || destination || 'NEXT STOP');
-        const heroCount = minsLeft > 90 && Number.isFinite(depSegMs)
+        const liveTrack = (this._journeyLiveTrack && this._journeyLiveTrack.index === activeIndex)
+            ? this._journeyLiveTrack : null;
+        const statusSourceLabel = liveTrack?.verified
+            ? liveTrack.statusText
+            : 'ESTIMATED SCHEDULE POSITION';
+        const statusLiveCls = liveTrack?.verified ? ' is-live-verified' : '';
+        const livePlatformHtml = liveTrack?.platform
+            ? `<span class="nd-plat">${/^\d+[a-z]?$/i.test(liveTrack.platform) ? 'P' : ''}${this.escapeHtml(liveTrack.platform)}</span>` : '';
+        const liveNowNearHtml = liveTrack?.currentStop
+            ? `<div class="live-vehicle-now">${this._jIcon(segment.mode === 'bus' ? 'bus' : 'rail', 13)} <span>Now near <b>${this.escapeHtml(liveTrack.currentStop)}</b></span></div>` : '';
+        const effectiveMins = Number.isFinite(liveTrack?.minsToTarget) ? liveTrack.minsToTarget : minsLeft;
+        const heroCount = !Number.isFinite(liveTrack?.minsToTarget) && minsLeft > 90 && Number.isFinite(depSegMs)
             ? this._departureClock(segment.departureTime)
-            : (minsLeft <= 0 ? 'DUE NOW' : `IN ${minsLeft} MIN`);
-        const totalJourneyMins = (() => {
-            const s0 = Date.parse(segments[0]?.departureTime || '');
-            return Number.isFinite(s0) && Number.isFinite(lastArrMs) && lastArrMs > s0
-                ? `${Math.round((lastArrMs - s0) / 60000)} MIN` : '';
-        })();
-        const totalStops = Number.isFinite(+segment.stopCount) && +segment.stopCount > 0 ? Math.round(+segment.stopCount) : 0;
-        const remStops = totalStops && helper && typeof helper.stopsRemaining === 'function'
-            ? helper.stopsRemaining(segment, now) : totalStops;
-        const doneStops = totalStops ? Math.max(0, Math.min(totalStops, totalStops - (Number.isFinite(remStops) ? remStops : 0))) : 0;
-        const stopDotsHtml = totalStops && !isWalkLeg
+            : (effectiveMins <= 0 ? 'DUE NOW' : `IN ${effectiveMins} MIN`);
+        const effectiveTotalStops = Number.isFinite(liveTrack?.totalStops) && liveTrack.totalStops > 0 ? liveTrack.totalStops : totalStops;
+        const effectiveRemStops = Number.isFinite(liveTrack?.stopsRemaining) ? liveTrack.stopsRemaining : remStops;
+        const effectiveDoneStops = effectiveTotalStops
+            ? Math.max(0, Math.min(effectiveTotalStops, effectiveTotalStops - (Number.isFinite(effectiveRemStops) ? effectiveRemStops : 0))) : 0;
+        const liveEtaClock = liveTrack?.etaClock || etaStr;
+        const stopDotsHtml = effectiveTotalStops && !isWalkLeg
             ? `<div class="live-stops-progress">
-                <div class="ed-sec-kicker">${segment.mode === 'bus' ? 'BUS STOP TRACKING' : 'TRAIN PROGRESS'} — ${totalStops} STOP${totalStops === 1 ? '' : 'S'}</div>
+                <div class="ed-sec-kicker">${segment.mode === 'bus' ? 'BUS STOP TRACKING' : 'TRAIN PROGRESS'} — ${effectiveTotalStops} STOP${effectiveTotalStops === 1 ? '' : 'S'}${liveTrack?.verified ? ' · LIVE' : ''}</div>
                 <div class="lsp-row">
-                    <div class="lsp-rail">${Array.from({ length: Math.min(totalStops, 8) }, (_, idx) => {
-                        const threshold = Math.round((doneStops / totalStops) * Math.min(totalStops, 8));
+                    <div class="lsp-rail">${Array.from({ length: Math.min(effectiveTotalStops, 8) }, (_, idx) => {
+                        const threshold = Math.round((effectiveDoneStops / effectiveTotalStops) * Math.min(effectiveTotalStops, 8));
                         const cls = idx < threshold ? 'done' : idx === threshold ? 'active' : '';
                         return `<span class="lsp-dot ${cls}"></span>`;
                     }).join('')}</div>
-                    <span class="lsp-count">${doneStops} / ${totalStops} STOPS</span>
+                    <span class="lsp-count">${effectiveDoneStops} / ${effectiveTotalStops} STOPS</span>
                 </div>
             </div>` : '';
         const primaryCtaLabel = isFinalLeg
@@ -7426,18 +7453,19 @@ class PengeDash {
             <div class="ed-screen-hero live-hero">
                 <div>
                     <h2 class="ed-display live-hero-title">${liveHeroTitle}</h2>
-                    <div class="live-progress">${this._jIcon('locate', 13)} LIVE — ESTIMATED SCHEDULE POSITION · LEG ${activeIndex + 1} OF ${segments.length}</div>
+                    <div class="live-progress${statusLiveCls}" id="live-status-pill">${this._jIcon('locate', 13)} <span>${this.escapeHtml(statusSourceLabel)} · LEG ${activeIndex + 1} OF ${segments.length}</span>${livePlatformHtml}</div>
                 </div>
                 <span class="ed-coral-arc" aria-hidden="true"></span>
             </div>
+            ${liveNowNearHtml}
             <div class="live-split-hero">
                 <div class="lsh-left">
                     <span class="lsh-kicker">${heroKicker}</span>
                     <span class="lsh-target">${this.escapeHtml(heroTarget)}</span>
                 </div>
                 <div class="lsh-right">
-                    <span class="lsh-count">${this.escapeHtml(heroCount)}</span>
-                    ${etaStr ? `<span class="lsh-eta">ARRIVE ${this.escapeHtml(etaStr)}</span>` : ''}
+                    <span class="lsh-count" id="live-hero-count">${this.escapeHtml(heroCount)}</span>
+                    ${liveEtaClock ? `<span class="lsh-eta">ARRIVE ${this.escapeHtml(liveEtaClock)}</span>` : ''}
                 </div>
             </div>
             <div class="live-trip-visual" aria-label="Live journey progress">
@@ -7448,7 +7476,7 @@ class PengeDash {
                 <div class="lt-track">${trackNodesHtml}</div>
             </div>
             <div class="live-eta-strip">
-                <div><span class="les-k">DESTINATION ETA</span><b class="les-v">${this.escapeHtml(etaStr || '—')}</b></div>
+                <div><span class="les-k">DESTINATION ETA</span><b class="les-v">${this.escapeHtml(liveEtaClock || '—')}</b></div>
                 <div><span class="les-k">${totalJourneyMins ? 'TOTAL JOURNEY' : 'CURRENT LEG'}</span><b class="les-v">${this.escapeHtml(totalJourneyMins || `${Math.round(segment.durationMinutes || 0)} MIN`)}</b></div>
             </div>
             <button type="button" class="ed-full-cta live-primary-cta" id="live-primary-cta">${this._jIcon(isWalkLeg ? 'walk' : segment.mode === 'bus' ? 'bus' : 'rail', 16)} ${this.escapeHtml(primaryCtaLabel)}</button>
@@ -7591,27 +7619,108 @@ class PengeDash {
         </button>`;
     }
 
-    // Live data for the pinned leg only — never blocks the view already rendered.
-    // isLiveEligible (via _liveEligible) decides whether it's worth polling at all;
-    // any fetch failure here just leaves the scheduled/manual text on screen.
+    // Live vehicle & train tracking for the active leg — never blocks the view
+    // already rendered, and explicitly distinguishes verified live vehicle/Darwin
+    // feeds from schedule-estimated positions.
     async _refreshLiveJourneyData(segment, index, helper, now) {
         if (!this._isTransitSegment(segment)) return;
         if (!this._liveEligible(segment, helper, now)) return;
+        // Avoid re-polling the exact same leg within 12s after an in-place re-render
+        if (this._journeyLiveTrack && this._journeyLiveTrack.index === index && (now - (this._journeyLiveTrack.updatedAt || 0)) < 12000) {
+            return;
+        }
         try {
-            const tfL = await this._guidedTflDepartures(segment, helper, now);
-            const rail = this._isRailMode(segment.mode) ? await this._guidedDarwinDepartures(segment, now) : { compatible: [] };
+            const [tfL, rail] = await Promise.all([
+                this._guidedTflDepartures(segment, helper, now),
+                this._isRailMode(segment.mode) ? this._guidedDarwinDepartures(segment, now) : Promise.resolve({ compatible: [] })
+            ]);
             if (this.currentScreen !== 'journey-live' || this._journeyDetailGuidance?.segments?.[index] !== segment) return;
             const best = (tfL.compatible && tfL.compatible[0]) || (rail.compatible && rail.compatible[0]);
             if (!best) return;
+
+            const view = this._departureView(best, now);
+            const platform = String(view.platform || best.platform || '').replace(/^Platform\s+/i, '').trim();
             const departure = Date.parse(segment.departureTime);
             const boarding = !Number.isFinite(departure) || now < departure;
-            if (!boarding) return; // "Get off" text is stop-count driven, not a departure countdown
-            const mins = best.minutes != null ? best.minutes : this._departureView(best, now).mins;
-            if (!Number.isFinite(mins)) return;
-            const meta = document.querySelector('.live-pinned-card[data-live-role="board"] .live-pinned-meta');
-            if (!meta) return;
-            const base = meta.textContent.replace(/\s*·\s*\d+\s*min$/, '').replace(/\s*·\s*due$/, '');
-            meta.textContent = `${base} · ${mins <= 0 ? 'due' : mins + ' min'}`;
+            const track = {
+                index,
+                verified: true,
+                statusText: rail.compatible?.length ? 'LIVE — DARWIN TRAIN FEED' : 'LIVE — TFL ARRIVALS',
+                platform: platform && platform !== '-' ? platform : '',
+                currentStop: '',
+                stopsRemaining: null,
+                totalStops: Number.isFinite(+segment.stopCount) && +segment.stopCount > 0 ? Math.round(+segment.stopCount) : null,
+                minsToTarget: boarding && Number.isFinite(view.mins) ? view.mins : null,
+                etaClock: null,
+                updatedAt: Date.now()
+            };
+
+            // 1. Live TfL bus vehicle tracking via /Vehicle/{id}/Arrivals
+            if (segment.mode === 'bus' && best.vehicleId) {
+                const stops = await this._vehicleArrivals(best.vehicleId);
+                if (this.currentScreen !== 'journey-live' || this._journeyDetailGuidance?.segments?.[index] !== segment) return;
+                if (Array.isArray(stops) && stops.length) {
+                    const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+                    const findIdx = (stopId, stopName) => {
+                        let idx = stopId ? stops.findIndex(s => s.naptanId === stopId) : -1;
+                        if (idx < 0 && stopName) {
+                            const target = norm(stopName);
+                            idx = stops.findIndex(s => norm(s.stationName).includes(target) || target.includes(norm(s.stationName)));
+                        }
+                        return idx;
+                    };
+                    track.statusText = 'LIVE — VEHICLE TRACKED';
+                    track.currentStop = this.cleanStationName(stops[0].stationName || stops[0].destinationName || '');
+                    const alightIdx = findIdx(segment.targetStopId, segment.toName);
+                    const boardIdx = findIdx(segment.departureStopId, segment.fromName);
+                    if (boarding && boardIdx >= 0) {
+                        track.minsToTarget = Math.max(0, Math.floor((stops[boardIdx].timeToStation || 0) / 60));
+                    } else if (alightIdx >= 0) {
+                        track.stopsRemaining = alightIdx;
+                        track.minsToTarget = Math.max(0, Math.floor((stops[alightIdx].timeToStation || 0) / 60));
+                        const alightTs = Date.now() + (stops[alightIdx].timeToStation || 0) * 1000;
+                        track.etaClock = new Date(alightTs).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+                    }
+                }
+            }
+
+            // 2. Live Darwin rail calling-point tracking via /api/service?rid=...
+            if (this._isRailMode(segment.mode) && best.rid && !String(best.rid).startsWith('hx:')) {
+                try {
+                    const svc = await fetch(`${CONFIG.DARWIN_API_URL}/api/service?rid=${encodeURIComponent(best.rid)}`, { signal: AbortSignal.timeout(4500) })
+                        .then(r => r.ok ? r.json() : null);
+                    if (this.currentScreen !== 'journey-live' || this._journeyDetailGuidance?.segments?.[index] !== segment) return;
+                    const pts = Array.isArray(svc?.callingPoints) ? svc.callingPoints : [];
+                    if (pts.length) {
+                        const boardIdx = pts.findIndex(p => this._journeyNamesMatch(p?.name || p?.locationName, segment.fromName));
+                        const alightIdx = pts.findIndex(p => this._journeyNamesMatch(p?.name || p?.locationName, segment.toName));
+                        const lastActualIdx = pts.reduce((acc, p, i) => (p.actualDeparture || p.actualArrival || p.atd || p.ata ? i : acc), -1);
+                        if (lastActualIdx >= 0) {
+                            track.currentStop = pts[lastActualIdx].name || pts[lastActualIdx].locationName || '';
+                        }
+                        if (boardIdx >= 0 && alightIdx > boardIdx) {
+                            track.totalStops = alightIdx - boardIdx;
+                            const nextUnpassed = Math.max(boardIdx, lastActualIdx + 1);
+                            track.stopsRemaining = Math.max(0, alightIdx - nextUnpassed);
+                            const alightPt = pts[alightIdx];
+                            const targetClock = alightPt.expectedArrival || alightPt.expectedTime || alightPt.scheduledArrival || alightPt.scheduledTime || '';
+                            if (targetClock) {
+                                track.etaClock = this._departureClock(targetClock);
+                                const mToAlight = this._minutesUntilClock(targetClock, Date.now());
+                                if (!boarding && Number.isFinite(mToAlight) && mToAlight >= 0) track.minsToTarget = mToAlight;
+                            }
+                        }
+                        track.statusText = 'LIVE — DARWIN TRAIN TRACKED';
+                    }
+                } catch (_) { /* keep station-board live status */ }
+            }
+
+            const prevSig = this._journeyLiveTrack ? JSON.stringify({ ...this._journeyLiveTrack, updatedAt: 0 }) : '';
+            const nextSig = JSON.stringify({ ...track, updatedAt: 0 });
+            this._journeyLiveTrack = track;
+            if (prevSig !== nextSig) {
+                this._renderLiveJourneyScreen();
+            }
         } catch (e) { /* keep whatever scheduled/manual text is already on screen */ }
     }
 

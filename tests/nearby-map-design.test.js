@@ -20,7 +20,7 @@ test('nearby markers use bounded SVG shapes and escape invalid mode input into a
 test('the geographic map has a readable surface and legend, with no inverted dark-theme geography', () => {
     const css = read('styles.css'), html = read('index.html'), source = read('app.js');
     assert.match(html, /Geographic map of nearby transport/);
-    assert.match(html, /Rings: 5 &amp; 10 min walk/);
+    assert.match(html, /Rings: 5, 10 &amp; 15 min walk/);
     assert.match(css, /height: clamp\(320px, 48vh, 440px\)/);
     assert.doesNotMatch(css, /hue-rotate\(180deg\) invert\(1\)/);
     assert.match(source, /server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map/);

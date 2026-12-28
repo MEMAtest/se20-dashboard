@@ -327,3 +327,13 @@ test('_reverseGeocodeStreet resolves road and postcode district from Nominatim a
     assert.match(css, /overflow-x:\s*clip;/);
     assert.match(css, /overscroll-behavior-x:\s*none;/);
 });
+
+test('worker.js validates UK coordinates and caches reverse-geocode JSON responses', async () => {
+    const src = read('worker.js');
+    assert.match(src, /\/api\/reverse-geocode/);
+    assert.match(src, /caches\.default/);
+    assert.match(src, /env\.ASSETS\.fetch\(request\)/);
+    assert.match(read('wrangler.jsonc'), /"main":\s*"worker\.js"/);
+    assert.match(read('wrangler.jsonc'), /"run_worker_first":\s*\["\/api\/\*"\]/);
+    assert.match(read('wrangler.jsonc'), /"observability":/);
+});
