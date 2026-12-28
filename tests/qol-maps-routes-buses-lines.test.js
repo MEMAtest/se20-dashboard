@@ -337,3 +337,39 @@ test('worker.js validates UK coordinates and caches reverse-geocode JSON respons
     assert.match(read('wrangler.jsonc'), /"run_worker_first":\s*\["\/api\/\*"\]/);
     assert.match(read('wrangler.jsonc'), /"observability":/);
 });
+
+test('_renderLiveJourneyScreen renders both schedule-estimated and live-vehicle-tracked states without ReferenceError', () => {
+    const content = { innerHTML: '', querySelectorAll: () => [] };
+    const context = {
+        document: {
+            addEventListener() {},
+            createElement() { return { set textContent(v) { this.innerHTML = String(v); }, innerHTML: '' }; },
+            getElementById: id => id === 'journey-live-content' ? content : null
+        },
+        JourneyGuidance: require('../journey-guidance.js')
+    };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+    app._refreshLiveJourneyData = () => {};
+    app._journeyDetailOrigin = 'Home (SE20)';
+    app._lastDestination = 'Canary Wharf';
+    const now = Date.now();
+    app._journeyDetailGuidance = {
+        helper: context.JourneyGuidance,
+        segments: [
+            { mode: 'bus', kind: 'ride', fromName: 'Avenue Road', toName: 'Kent House', lineName: '358', lines: [{ id: '358', name: '358' }], stopCount: 4, durationMinutes: 6, departureTime: new Date(now - 60000).toISOString(), arrivalTime: new Date(now + 300000).toISOString() }
+        ]
+    };
+    app._renderLiveJourneyScreen();
+    assert.match(content.innerHTML, /ON THE BUS/);
+    assert.match(content.innerHTML, /ESTIMATED SCHEDULE POSITION/);
+
+    app._journeyLiveTrack = {
+        index: 0, verified: true, statusText: 'LIVE — VEHICLE TRACKED',
+        currentStop: 'Anerley Road', stopsRemaining: 2, totalStops: 4, minsToTarget: 3, etaClock: '21:40', updatedAt: now
+    };
+    app._renderLiveJourneyScreen();
+    assert.match(content.innerHTML, /LIVE — VEHICLE TRACKED/);
+    assert.match(content.innerHTML, /Now near <b>Anerley Road<\/b>/);
+    assert.match(content.innerHTML, /2 \/ 4 STOPS/);
+});

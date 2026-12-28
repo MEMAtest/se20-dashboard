@@ -4375,22 +4375,39 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     font-weight: 700;
 }
 .jd-schematic.compact {
-    overflow-x: visible;
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
     gap: 0;
 }
 .jd-schematic.compact .jds-node-col {
     min-width: 0;
-    flex: 0 1 56px;
-    max-width: 58px;
+    flex: 1.15 1 0;
+    max-width: none;
+    overflow: hidden;
 }
-.jd-schematic.compact .jds-lbl { font-size: 7.5px; }
-.jd-schematic.compact .jds-dot { width: 10px; height: 10px; border-width: 2.5px; }
+.jd-schematic.compact .jds-lbl {
+    font-size: 7px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.jd-schematic.compact .jds-dot { width: 9px; height: 9px; border-width: 2px; }
 .jd-schematic.compact .jds-seg {
-    min-width: 24px;
-    flex: 1 1 28px;
-    padding-top: 13px;
+    min-width: 0;
+    flex: 1 1 0;
+    padding-top: 12px;
+    overflow: hidden;
 }
-.jd-schematic.compact .jds-sub { font-size: 7.5px; }
+.jd-schematic.compact .jds-sub {
+    font-size: 7px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 #screen-plan .commute-card {
     background: transparent;
     border: 0;

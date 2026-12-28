@@ -7426,6 +7426,14 @@ class PengeDash {
         const heroCount = !Number.isFinite(liveTrack?.minsToTarget) && minsLeft > 90 && Number.isFinite(depSegMs)
             ? this._departureClock(segment.departureTime)
             : (effectiveMins <= 0 ? 'DUE NOW' : `IN ${effectiveMins} MIN`);
+        const totalJourneyMins = (() => {
+            const s0 = Date.parse(segments[0]?.departureTime || '');
+            return Number.isFinite(s0) && Number.isFinite(lastArrMs) && lastArrMs > s0
+                ? `${Math.round((lastArrMs - s0) / 60000)} MIN` : '';
+        })();
+        const totalStops = Number.isFinite(+segment.stopCount) && +segment.stopCount > 0 ? Math.round(+segment.stopCount) : 0;
+        const remStops = totalStops && helper && typeof helper.stopsRemaining === 'function'
+            ? helper.stopsRemaining(segment, now) : totalStops;
         const effectiveTotalStops = Number.isFinite(liveTrack?.totalStops) && liveTrack.totalStops > 0 ? liveTrack.totalStops : totalStops;
         const effectiveRemStops = Number.isFinite(liveTrack?.stopsRemaining) ? liveTrack.stopsRemaining : remStops;
         const effectiveDoneStops = effectiveTotalStops
