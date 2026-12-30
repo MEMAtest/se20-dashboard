@@ -4439,3 +4439,55 @@ body.motion-paused .lt-capsule { animation-play-state: paused !important; }
     text-align: left;
     color: var(--text-2);
 }
+
+/* Always stack Nearby rows across full column width (prevents AV.../AN... cutoff on desktop & mobile) */
+.nd-table-head {
+    grid-template-columns: 1fr !important;
+    gap: 0 !important;
+}
+.nearby-item.nd-station-row {
+    grid-template-columns: 1fr !important;
+    gap: 7px !important;
+    padding: 12px 2px !important;
+}
+.nd-st-col {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 2px !important;
+    border-right: 0 !important;
+    padding-right: 0 !important;
+}
+.nd-st-top .ni-name {
+    font-size: 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Buses: Closest Stop highlight & Next-2 arrivals display */
+.bus-closest-pill {
+    display: inline-block;
+    background: var(--red);
+    color: #fff;
+    font-family: var(--font);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    vertical-align: 2px;
+    margin-left: 4px;
+}
+.bus-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+.bus-next-two {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--blue);
+    white-space: nowrap;
+}

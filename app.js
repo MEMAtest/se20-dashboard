@@ -186,8 +186,8 @@ class PengeDash {
             b.addEventListener('click', () => handler(b)));
         try {
             const savedView = localStorage.getItem('pengedash-buses-view');
-            this.busesViewMode = savedView === 'by-stop' ? 'by-stop' : 'soonest';
-        } catch (_) { this.busesViewMode = 'soonest'; }
+            this.busesViewMode = savedView === 'soonest' ? 'soonest' : 'by-stop';
+        } catch (_) { this.busesViewMode = 'by-stop'; }
         document.querySelectorAll('[data-buses-view]').forEach(btn => {
             btn.setAttribute('aria-pressed', String(btn.dataset.busesView === this.busesViewMode));
             btn.addEventListener('click', () => {
@@ -379,7 +379,7 @@ class PengeDash {
     _coordSig(lat, lon) { return `${(+lat).toFixed(4)},${(+lon).toFixed(4)}`; }
 
     loadCachedNearby() {
-        const cached = this.getCachedData('nearby-cache');
+        const cached = this.getCachedData('nearby-cache-v2');
         // Only reuse the cache when BOTH the postcode and the coordinates match —
         // otherwise a corrected/relocated home would show stale nearby stations.
         const sigOk = cached && cached.sig && this.home &&
@@ -640,7 +640,7 @@ class PengeDash {
         const pcInput = document.getElementById('settings-postcode');
         if (pcInput) pcInput.value = '';
         if (opts.persist !== false) this.saveHome();
-        if (!home.isCurrentLocation) this.cacheData('nearby-cache', { home: home.postcode, sig: this._coordSig(home.lat, home.lon), stations: nearby.stations, busStops: nearby.busStops });
+        if (!home.isCurrentLocation) this.cacheData('nearby-cache-v2', { home: home.postcode, sig: this._coordSig(home.lat, home.lon), stations: nearby.stations, busStops: nearby.busStops });
 
         // Optionally remember as a saved place (never for a transient GPS position)
         if (opts.savePlace !== false && !opts.isCurrentLocation) {
@@ -717,7 +717,7 @@ class PengeDash {
                 this.nearbyStations = nearby.stations;
                 this.nearbyBusStops = nearby.busStops;
                 this._nearbyPartial = nearby.partial;
-                if (!area.isCurrentLocation) this.cacheData('nearby-cache', { home: area.postcode, sig: this._coordSig(area.lat, area.lon), stations: nearby.stations, busStops: nearby.busStops });
+                if (!area.isCurrentLocation) this.cacheData('nearby-cache-v2', { home: area.postcode, sig: this._coordSig(area.lat, area.lon), stations: nearby.stations, busStops: nearby.busStops });
                 this.updateNearbyLocationUI();
                 this.renderNearbyNow();
                 this.updateMap();
@@ -2049,17 +2049,30 @@ class PengeDash {
     renderLiveDepartures() {
         const list = document.getElementById('live-departures-list');
         if (!list) return;
+        const filterMode = this._nearbyMode || 'all';
+        const matchesFilter = (d) => {
+            if (filterMode === 'all') return true;
+            if (filterMode === 'bus') return !!d.isBus || d.mode === 'bus';
+            if (d.isBus) return false;
+            const m = String(d.mode || '').toLowerCase();
+            if (filterMode === 'rail') return ['rail', 'national-rail', 'overground', 'elizabeth', 'elizabeth-line', 'dlr'].includes(m);
+            return m === filterMode;
+        };
         const walkById = new Map();
         (this.nearbyStations || []).forEach(s => walkById.set(s.id, Math.max(1, Math.round((s.distance || 0) / 80))));
         (this.nearbyBusStops || []).forEach(b => walkById.set(b.id, Math.max(1, Math.round((b.distance || 0) / 80))));
-        const all = (this.liveDepartures || []).map(d => {
+        const all = (this.liveDepartures || []).filter(matchesFilter).map(d => {
             const walk = walkById.get(d.id) || 5;
             const catch_ = this._stationCatchability(d.mins, walk);
             return Object.assign({}, d, { walk, catch_ });
         });
         const catchable = all.filter(d => d.catch_.catchable);
         const deps = (catchable.length ? catchable : all).slice(0, 6);
-        if (deps.length === 0) { list.innerHTML = '<div class="no-data">No catchable departures right now.</div>'; return; }
+        if (deps.length === 0) {
+            const modeLabel = { tube: 'Tube', bus: 'bus', rail: 'rail / DLR', tram: 'tram' }[filterMode] || '';
+            list.innerHTML = `<div class="no-data">${modeLabel ? `No ${modeLabel} departures within walking distance.` : 'No catchable departures right now.'}</div>`;
+            return;
+        }
         list.innerHTML = deps.map(d => {
             const icon = this._modeEmoji(d.mode, d.isBus);
             const title = d.isBus
@@ -2257,21 +2270,29 @@ class PengeDash {
                 .slice()
                 .sort((a, b) => (a.mins ?? 999) - (b.mins ?? 999));
             if (!arrivals.length) return;
-            const rows = arrivals.slice(0, 6).map(a => {
+            // Group by route + direction at this stop so each row shows the #1 coming bus
+            // prominently alongside the next 2 arrivals behind it ("Then: 11 min · 19 min").
+            const seenRoutes = new Set();
+            const rows = [];
+            arrivals.forEach(a => {
+                const rKey = `${a.line || ''}|${a.direction || a.dest || ''}`;
+                if (seenRoutes.has(rKey)) return;
+                seenRoutes.add(rKey);
                 const laterSame = arrivals
-                    .filter(x => x.line === a.line && x.direction === a.direction && x.mins > a.mins)
+                    .filter(x => x !== a && x.line === a.line && (x.direction || x.dest) === (a.direction || a.dest) && x.mins >= a.mins)
                     .sort((x, y) => x.mins - y.mins);
-                return {
+                rows.push({
                     line: a.line, lineId: a.lineId, dest: a.dest, direction: a.direction,
                     mins: a.mins, due: a.due, vehicleId: a.vehicleId,
                     stopId: stop.id, stopName: stop.name, stopIndicator: stop.indicator || '', stopTowards: stop.towards || '',
-                    walk, boardIn: a.mins - walk, nextCandidates: laterSame
-                };
+                    walk, distance: stop.distance || 0, boardIn: a.mins - walk, nextCandidates: laterSame
+                });
             });
+            rows.sort((a, b) => a.boardIn - b.boardIn);
             groups.push({
                 id: stop.id, name: stop.name,
                 indicator: (stop.indicator || '').replace(/^Stop\s+/i, '').trim(),
-                towards: stop.towards || '', walk, distance: stop.distance || 0, rows
+                towards: stop.towards || '', walk, distance: stop.distance || 0, rows: rows.slice(0, 6)
             });
         });
         return groups.sort((a, b) => a.distance - b.distance);
@@ -2284,6 +2305,12 @@ class PengeDash {
             ? `<span class="mins-missed">${catch_.struckMins <= 0 ? 'due' : catch_.struckMins + ' min'}</span>` : '';
         const promoted = catch_.struckMins != null ? (r.nextCandidates || []).find(c => c.mins === catch_.displayMins) : null;
         const dueEpoch = promoted ? promoted.due : r.due;
+        // Next 2 coming buses AFTER the displayed #1 arrival for this same route & direction
+        const followingTwo = (r.nextCandidates || [])
+            .filter(c => c !== promoted && Number.isFinite(c.mins) && c.mins > catch_.displayMins)
+            .slice(0, 2);
+        const nextTwoHtml = followingTwo.length
+            ? `<span class="bus-next-two">Then: ${followingTwo.map(c => `${c.mins} min`).join(' · ')}</span>` : '';
         const stopLetter = (r.stopIndicator || '').replace(/^Stop\s+/i, '').trim();
         const stopBadge = stopLetter ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(stopLetter)}</span>` : '';
         const fromLine = compactStop
@@ -2296,7 +2323,7 @@ class PengeDash {
                 <span class="bus-dest">${this.escapeHtml(r.dest)}</span>
                 <span class="ni-mini-track bus-mini-track" aria-hidden="true"><span class="ni-mt-dot"></span><span class="ni-mt-bar"><span class="ni-mt-veh">${this._jIcon('bus', 14)}</span></span><span class="ni-mt-dot end"></span></span>
                 ${fromLine}
-                <span class="catch-chip ${catch_.tier}">${catch_.label}</span>
+                <span class="bus-meta-row"><span class="catch-chip ${catch_.tier}">${catch_.label}</span>${nextTwoHtml}</span>
             </span>
             <span class="bus-right">
                 ${missedNote}
@@ -2315,7 +2342,7 @@ class PengeDash {
         const byStop = this.busesViewMode === 'by-stop';
         if (hint) {
             hint.textContent = byStop
-                ? 'Grouped by bus stop & stand. Tap a bus to track it live, or tap a stop for its full board.'
+                ? 'Starting from your immediate closest stop, then moving outward. Tap a bus to track it live.'
                 : 'Sorted by the soonest bus you can actually catch. Tap one to see where it is.';
         }
         if (byStop) {
@@ -2326,12 +2353,16 @@ class PengeDash {
                     : '<div class="no-data">No bus stops nearby.</div>';
                 return;
             }
-            el.innerHTML = groups.map(g => {
+            const nearestDist = groups[0]?.distance || 0;
+            el.innerHTML = groups.map((g, idx) => {
                 const badge = g.indicator ? `<span class="bus-stop-badge">Stop ${this.escapeHtml(g.indicator)}</span>` : '';
-                const meta = `${g.walk} min walk${g.towards ? ` · towards ${this.escapeHtml(g.towards)}` : ''}`;
-                return `<section class="bus-stop-group">
+                const isImmediate = idx === 0 || (g.distance - nearestDist) <= 50;
+                const closestTag = isImmediate ? '<span class="bus-closest-pill">CLOSEST STOP</span>' : '';
+                const distTxt = this._formatDistance(g.distance);
+                const meta = `${g.walk} min walk · ${distTxt}${g.towards ? ` · towards ${this.escapeHtml(g.towards)}` : ''}`;
+                return `<section class="bus-stop-group${isImmediate ? ' is-immediate' : ''}">
                     <button type="button" class="bus-stop-group-head" data-open-stop="${this.escapeAttr(g.id)}" data-open-stop-name="${this.escapeAttr(g.indicator ? `${g.name} (Stop ${g.indicator})` : g.name)}">
-                        <span class="bus-stop-group-title"><strong>${badge}${this.escapeHtml(g.name)}</strong><small>${meta}</small></span>
+                        <span class="bus-stop-group-title"><strong>${badge}${this.escapeHtml(g.name)} ${closestTag}</strong><small>${meta}</small></span>
                         <span class="bus-stop-group-board">Full board ›</span>
                     </button>
                     <div class="bus-stop-group-rows">${g.rows.map(r => this._busRowHtml(r, { compactStop: true })).join('')}</div>
@@ -8031,6 +8062,7 @@ class PengeDash {
         document.querySelectorAll('[data-nearby-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.nearbyMode === mode)));
         const empty = document.getElementById('nearby-filter-empty');
         if (empty) empty.hidden = mode === 'all' || count > 0;
+        this.renderLiveDepartures?.();
         if (this.map) this.updateMap({ refit: false });
     }
 

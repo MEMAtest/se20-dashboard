@@ -89,9 +89,9 @@ const CONFIG = {
     // Nearby auto-detection radii (metres) + result caps
     NEARBY: {
         stationRadius: 2000,
-        busRadius: 500,
+        busRadius: 650,
         maxStations: 10,
-        maxBusStops: 4
+        maxBusStops: 10
     },
 
     // Refresh intervals (in milliseconds)

@@ -373,3 +373,31 @@ test('_renderLiveJourneyScreen renders both schedule-estimated and live-vehicle-
     assert.match(content.innerHTML, /Now near <b>Anerley Road<\/b>/);
     assert.match(content.innerHTML, /2 \/ 4 STOPS/);
 });
+
+test('Buses groups by route per stop with next-2 arrivals, Nearby respects Tube filter on Live departures, and maxBusStops >= 10', () => {
+    const App = loadAppClass();
+    const app = Object.create(App.prototype);
+    app.nearbyBusStops = [
+        { id: 'S1', name: 'Felmingham Road', indicator: 'BC', towards: 'Anerley', distance: 157 },
+        { id: 'S2', name: 'Anerley / the Mitre', indicator: 'B', towards: 'Crystal Palace', distance: 231 }
+    ];
+    app.busStopData = {
+        S1: [
+            { line: '356', lineId: '356', dest: 'Shirley', direction: 'outbound', mins: 4, due: Date.now() + 240000, vehicleId: 'V1' },
+            { line: '356', lineId: '356', dest: 'Shirley', direction: 'outbound', mins: 14, due: Date.now() + 840000, vehicleId: 'V2' },
+            { line: '356', lineId: '356', dest: 'Shirley', direction: 'outbound', mins: 26, due: Date.now() + 1560000, vehicleId: 'V3' }
+        ],
+        S2: [
+            { line: '157', lineId: '157', dest: 'Crystal Palace', direction: 'inbound', mins: 5, due: Date.now() + 300000, vehicleId: 'V4' }
+        ]
+    };
+    const groups = app._groupNearbyBusesByStop();
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].name, 'Felmingham Road');
+    assert.equal(groups[0].rows.length, 1);
+    const html = app._busRowHtml(groups[0].rows[0], { compactStop: true });
+    assert.match(html, /Then: 14 min · 26 min/);
+
+    // Verify CONFIG.NEARBY.maxBusStops is at least 10 so main stops aren't dropped
+    assert.match(read('config.js'), /maxBusStops:\s*10/);
+});

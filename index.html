@@ -323,7 +323,7 @@
                     <button data-nearby-mode="rail" aria-pressed="false">Rail / DLR</button>
                     <button data-nearby-mode="tram" aria-pressed="false">Tram</button>
                 </div>
-                <div class="nd-table-head" aria-hidden="true"><span>Station</span><span>Destination · Plat · Status / Due</span></div>
+                <div class="nd-table-head" aria-hidden="true"><span>Closest stops &amp; live departures</span></div>
                 <div class="nearby-list" id="nearby-now-list">
                     <div class="loading">Finding nearby stations…</div>
                 </div>
@@ -357,10 +357,10 @@
                     <span class="updated" id="buses-updated">--</span>
                 </div>
                 <div class="buses-view-toggle" role="group" aria-label="Buses view">
-                    <button type="button" id="buses-view-soonest" data-buses-view="soonest" aria-pressed="true">Soonest</button>
-                    <button type="button" id="buses-view-grouped" data-buses-view="by-stop" aria-pressed="false">By stop</button>
+                    <button type="button" id="buses-view-grouped" data-buses-view="by-stop" aria-pressed="true">By stop</button>
+                    <button type="button" id="buses-view-soonest" data-buses-view="soonest" aria-pressed="false">Soonest</button>
                 </div>
-                <p class="buses-hint" id="buses-hint">Sorted by the soonest bus you can actually catch. Tap one to see where it is.</p>
+                <p class="buses-hint" id="buses-hint">Starting from your immediate closest stop, then moving outward. Tap a bus to track it live.</p>
                 <div class="buses-list" id="buses-list"><div class="loading">Finding nearby buses…</div></div>
             </section>
 
