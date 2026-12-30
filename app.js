@@ -2524,7 +2524,9 @@ class PengeDash {
             const updated = document.getElementById('journey-updated'); if (updated) updated.textContent = 'Route options expired';
             return;
         }
-        results?.querySelectorAll('.route-card').forEach(card => { card.hidden = !upcoming[+card.dataset.index]; });
+        results?.querySelectorAll('.route-card').forEach(card => {
+            card.hidden = !upcoming[+card.dataset.index] || !!card.classList?.contains?.('route-card--duration-miss');
+        });
         const updated = document.getElementById('journey-updated');
         if (updated && Number.isFinite(this._journeyResultsCheckedAt)) updated.textContent = `${this.getTimeAgo(new Date(this._journeyResultsCheckedAt))} · estimates`;
     }
@@ -3874,8 +3876,11 @@ class PengeDash {
         if (clearBtn) clearBtn.style.display = 'flex';
         this._selectedDestination = null;
         if (dir === 'toHome') {
+            this._selectJourneyOrigin({ lat: this.workPlace.lat, lon: this.workPlace.lon, label: this._placeShort(this.workPlace.label) || 'Work' });
             this.planJourney(destLabel, { originPlace: this.workPlace, destPlace: home });
         } else {
+            this.selectedOrigin = null;
+            this.setJourneyOrigin('home');
             this.planJourney(destLabel, { originPlace: home, destPlace: this.workPlace });
         }
     }
@@ -3901,8 +3906,11 @@ class PengeDash {
         if (clearBtn) clearBtn.style.display = 'flex';
         this._selectedDestination = null;
         if (dir === 'toHome') {
+            this._selectJourneyOrigin({ lat: this.workPlace.lat, lon: this.workPlace.lon, label: this._placeShort(this.workPlace.label) || 'Work' });
             this.planJourney(destLabel, { originPlace: this.workPlace, destPlace: home });
         } else {
+            this.selectedOrigin = null;
+            this.setJourneyOrigin('home');
             this.planJourney(destLabel, { originPlace: home, destPlace: this.workPlace });
         }
     }
@@ -5831,7 +5839,7 @@ class PengeDash {
         this._hasSearched = true;
         // Remember an explicit origin label (e.g. "Work") for the detail header.
         this._activeOriginLabel = opts.originPlace ? opts.originPlace.label : null;
-        this.showScreen('plan');
+        if (this.currentScreen !== 'plan') this.showScreen('plan');
 
         // Show loading state — but if there are already results on screen (e.g. a
         // pill change replanning an active search) don't wipe them, layer a small
@@ -5935,7 +5943,7 @@ class PengeDash {
             const normPlace = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
             const originNorm = normPlace(opts.originPlace?.label || (this.journeyOrigin === 'home' ? this.homeLabel() : (this.selectedOrigin?.label || '')));
             const destNorm = normPlace(destination);
-            const sameLabel = !!(originNorm && destNorm && (originNorm === destNorm || (this.journeyOrigin === 'home' && destNorm === 'home')));
+            const sameLabel = !!(originNorm && destNorm && (originNorm === destNorm || (!opts.originPlace && this.journeyOrigin === 'home' && destNorm === 'home')));
             if (sameLabel && !opts.destParameter) {
                 resultsContainer.classList.remove('jp-loading-overlay');
                 resultsContainer.innerHTML = '<div class="journey-error">Starting point and destination are the same — choose another destination.</div>';
