@@ -1962,7 +1962,7 @@ class PengeDash {
                 : '<span class="ni-tag">No live times</span>');
             const cr = this.crowdingData[st.id];
             if (cr) {
-                const label = cr.level === 'quiet' ? '🟢 Quiet' : cr.level === 'busy' ? '🔴 Busy' : '🟡 Moderate';
+                const label = cr.level === 'quiet' ? 'Quiet' : cr.level === 'busy' ? 'Busy' : 'Moderate';
                 tagList.push(`<span class="ni-tag crowd ${cr.level}">${label}</span>`);
             }
             const tags = tagList.join('');
@@ -2536,7 +2536,7 @@ class PengeDash {
         const quietest = loading.reduce((a, b) => (b.pct < a.pct ? b : a));
         const dots = loading.map(c =>
             `<span class="coach-dot ${cls(c.pct)}" title="Coach ${this.escapeAttr(String(c.n))}: ${c.pct}%"></span>`).join('');
-        return `<span class="coach-loading">🚋 <span class="coach-dots">${dots}</span> quietest: coach ${this.escapeHtml(String(quietest.n))}</span>`;
+        return `<span class="coach-loading">${this._jIcon('rail', 12)} <span class="coach-dots">${dots}</span> quietest: coach ${this.escapeHtml(String(quietest.n))}</span>`;
     }
 
     _renderCallingPoints(pts, currentName) {
@@ -2577,7 +2577,7 @@ class PengeDash {
         if (data.length === 0 && isNR && !this._hasLiveArrivals(station)) {
             // Pure National Rail station whose live board hasn't populated yet — the
             // backend warms a station shortly after it's first requested.
-            el.innerHTML = `<div class="no-data">🚂 Loading live National Rail departures — check back in a moment.<br><br>
+            el.innerHTML = `<div class="no-data">Loading live National Rail departures — check back in a moment.<br><br>
                 <a href="https://www.nationalrail.co.uk/live-trains/departures/" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600;">Check National Rail live times ↗</a></div>`;
         } else if (data.length === 0) {
             const msg = isBus ? 'No buses due right now' : this._noTrainsReason({ id, name }, { checked: true });
@@ -2965,13 +2965,13 @@ class PengeDash {
         let timer = null;
         let revision = 0;
         const hide = () => { clearTimeout(timer); revision += 1; dropdown.classList.remove('visible'); dropdown.innerHTML = ''; };
-        const icons = { tube: '🚇', bus: '🚌', 'national-rail': '🚂', overground: '🚆', dlr: '🚈', 'elizabeth-line': '🟣', tram: '🚊' };
+        const iconKind = { tube: 'tube', bus: 'bus', 'national-rail': 'rail', overground: 'overground', dlr: 'rail', 'elizabeth-line': 'rail', tram: 'tram' };
 
         const renderMatches = (matches) => {
             dropdown.innerHTML = matches.map(m => `
                 <button type="button" class="autocomplete-item" data-id="${this.escapeAttr(m.id)}" data-name="${this.escapeAttr(m.name)}" data-modes="${this.escapeAttr((m.modes || []).join(','))}" data-lat="${m.lat != null ? this.escapeAttr(String(m.lat)) : ''}" data-lon="${m.lon != null ? this.escapeAttr(String(m.lon)) : ''}">
                     <span class="ac-name">${this.escapeHtml(m.name)}</span>
-                    <span class="ac-modes">${(m.modes || []).map(x => icons[x] || '').filter(Boolean).join(' ')}</span>
+                    <span class="ac-modes">${(m.modes || []).map(x => iconKind[x] ? this._jIcon(iconKind[x], 13) : '').filter(Boolean).join(' ')}</span>
                 </button>`).join('');
             dropdown.classList.add('visible');
             dropdown.querySelectorAll('button.autocomplete-item').forEach(item => {
@@ -3684,13 +3684,14 @@ class PengeDash {
         };
 
         // Public brouter.de occasionally returns HTTP 400 from its thread-priority-watchdog
-        // under concurrent bursts; retry once after a short backoff and fall back to trekking.
-        const attempts = safeProf === 'trekking' ? ['trekking', 'trekking'] : [safeProf, 'trekking'];
+        // under concurrent bursts; retry across fallback profiles with a short backoff.
+        const attempts = [...new Set([safeProf, 'fastbike-lowtraffic', 'trekking'])];
+        if (attempts.length === 1) attempts.push('trekking');
         for (let i = 0; i < attempts.length; i++) {
             const prof = attempts[i];
             const base = `https://brouter.de/brouter?lonlats=${fLon.toFixed(5)},${fLat.toFixed(5)}|${tLon.toFixed(5)},${tLat.toFixed(5)}&profile=${prof}&alternativeidx=0`;
             try {
-                if (i > 0) await new Promise(r => setTimeout(r, 450));
+                if (i > 0) await new Promise(r => setTimeout(r, 350));
                 const res = await fetch(`${base}&format=geojson`, { signal: AbortSignal.timeout(7000) });
                 if (!res.ok) continue;
                 const geo = await res.json();
@@ -3864,10 +3865,18 @@ class PengeDash {
             if (bikeRow) bikeRow.hidden = true;
             this._updateOptionsSummary();
         }
+        const destLabel = dir === 'toHome'
+            ? (this.homeLabel ? this.homeLabel() : (this._placeShort(home.label || 'Home') || 'Home'))
+            : (this._placeShort(this.workPlace.label) || 'Work');
+        const input = document.getElementById('destination-input');
+        if (input) input.value = destLabel;
+        const clearBtn = document.getElementById('destination-clear');
+        if (clearBtn) clearBtn.style.display = 'flex';
+        this._selectedDestination = null;
         if (dir === 'toHome') {
-            this.planJourney(this._placeShort(home.label || 'Home') || 'Home', { originPlace: this.workPlace, destPlace: home });
+            this.planJourney(destLabel, { originPlace: this.workPlace, destPlace: home });
         } else {
-            this.planJourney(this._placeShort(this.workPlace.label) || 'Work', { originPlace: home, destPlace: this.workPlace });
+            this.planJourney(destLabel, { originPlace: home, destPlace: this.workPlace });
         }
     }
 
@@ -3883,10 +3892,18 @@ class PengeDash {
             bikeRow.querySelectorAll('.bike-prof').forEach(b => b.classList.toggle('active', b.dataset.bikeProf === this.bikeProficiency));
         }
         this._updateOptionsSummary();
+        const destLabel = dir === 'toHome'
+            ? (this.homeLabel ? this.homeLabel() : (this._placeShort(home.label || 'Home') || 'Home'))
+            : (this._placeShort(this.workPlace.label) || 'Work');
+        const input = document.getElementById('destination-input');
+        if (input) input.value = destLabel;
+        const clearBtn = document.getElementById('destination-clear');
+        if (clearBtn) clearBtn.style.display = 'flex';
+        this._selectedDestination = null;
         if (dir === 'toHome') {
-            this.planJourney(this._placeShort(home.label || 'Home') || 'Home', { originPlace: this.workPlace, destPlace: home });
+            this.planJourney(destLabel, { originPlace: this.workPlace, destPlace: home });
         } else {
-            this.planJourney(this._placeShort(this.workPlace.label) || 'Work', { originPlace: home, destPlace: this.workPlace });
+            this.planJourney(destLabel, { originPlace: home, destPlace: this.workPlace });
         }
     }
 
@@ -3990,7 +4007,7 @@ class PengeDash {
             if (this.pinnedTrain !== p) return;
             p.alertOn = true;
             this.savePinnedTrain(); this.renderPinnedStrip();
-            this._toast('🔔 You’ll be alerted about the platform for this train.');
+            this._toast('You’ll be alerted about the platform for this train.');
         } catch (e) { this._toast('Couldn’t enable alerts.'); }
     }
 
@@ -4036,12 +4053,12 @@ class PengeDash {
             ? `<span class="ps-plat">Plat ${this.escapeHtml(String(live.platform))}</span>` : '';
         const pushOk = ('serviceWorker' in navigator) && ('PushManager' in window);
         const bell = pushOk && (!p._directUnavailable || p.alertOn)
-            ? `<button class="ps-bell ${p.alertOn ? 'on' : ''}" id="ps-bell" aria-label="${p.alertOn ? 'Alerts on' : 'Alert me about the platform'}">${p.alertOn ? '🔔' : '🔕'}</button>` : '';
+            ? `<button class="ps-bell ${p.alertOn ? 'on' : ''}" id="ps-bell" aria-label="${p.alertOn ? 'Alerts on' : 'Alert me about the platform'}">${this._jIcon('bell', 14)}</button>` : '';
         el.style.display = 'flex';
         el.className = `pinned-strip ${cls}`;
         el.innerHTML = `
             <button class="ps-body" id="ps-open">
-                <span class="ps-pin">📌</span>
+                <span class="ps-pin">${this._jIcon('pin', 14)}</span>
                 <span class="ps-main">
                     <span class="ps-dest">${this.escapeHtml(dest)}</span>
                     <span class="ps-sub">${this.escapeHtml(p.scheduledTime || '')}${p.name ? ' · ' + this.escapeHtml(this._placeShort(p.name)) : ''}</span>
@@ -4584,7 +4601,7 @@ class PengeDash {
 
     // ==================== JOURNEY PLANNER (CityMapper-style) ====================
     setupJourneyPlanner() {
-        this.defaultDestinations = ['Victoria', 'London Bridge', 'Croydon', 'Bromley South', 'Canary Wharf'];
+        this.defaultDestinations = ['Victoria', 'London Bridge', 'Croydon', 'Bromley South', 'Canary Wharf', 'Anerley'];
         // Default origin is the user's current location; only an explicit toggle
         // (setJourneyOrigin) persists a choice, so absence of a stored value means 'here'.
         let storedOrigin = null;
@@ -5132,12 +5149,20 @@ class PengeDash {
             const matches = !this.journeyMaxDuration || result.matchIndexes.includes(idx);
             card.classList.toggle('route-card--duration-match', !!this.journeyMaxDuration && matches);
             card.classList.toggle('route-card--duration-miss', !!this.journeyMaxDuration && !matches);
+            card.hidden = !!this.journeyMaxDuration && !matches;
         });
 
         if (summary) {
             if (this.journeyMaxDuration && result.message) {
-                summary.textContent = result.message;
-                summary.style.display = 'block';
+                summary.innerHTML = `<span>${this.escapeHtml(result.message)}</span> <button type="button" class="duration-reset-btn" id="duration-show-all">Show all</button>`;
+                summary.style.display = 'flex';
+                summary.querySelector('#duration-show-all')?.addEventListener('click', () => {
+                    this.journeyMaxDuration = 0;
+                    document.querySelectorAll('#journey-duration-row .pill').forEach(p => p.classList.toggle('active', !parseInt(p.dataset.max, 10)));
+                    this._persistJourneyState();
+                    this._applyDurationConstraintToCards();
+                    this._updateOptionsSummary();
+                });
             } else {
                 summary.textContent = '';
                 summary.style.display = 'none';
@@ -5496,14 +5521,37 @@ class PengeDash {
         }
     }
 
+    _resolveSavedPlaceByLabel(text) {
+        const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const q = norm(text);
+        if (!q) return null;
+        const home = this.savedHome || this.home || (typeof CONFIG !== 'undefined' ? CONFIG.LOCATION : null);
+        const homeLbl = norm(this.homeLabel ? this.homeLabel() : (home?.label || 'Home'));
+        const homeOutcode = norm(home?.postcode || '');
+        if (home && JourneyGuidance.validJourneyCoordinates(home) && (q === 'home' || q === homeLbl || (homeOutcode && q === homeOutcode))) {
+            return { lat: Number(home.lat), lon: Number(home.lon), label: this.homeLabel ? this.homeLabel() : (home.label || 'Home'), isHome: true };
+        }
+        const match = (this.savedPlaces || []).find(p => JourneyGuidance.validJourneyCoordinates(p) && norm(p.label) === q);
+        if (match) return { lat: Number(match.lat), lon: Number(match.lon), label: match.label };
+        if (this.workPlace && JourneyGuidance.validJourneyCoordinates(this.workPlace) && (q === 'work' || norm(this.workPlace.label) === q || norm(this._placeShort(this.workPlace.label)) === q)) {
+            return { lat: Number(this.workPlace.lat), lon: Number(this.workPlace.lon), label: this._placeShort(this.workPlace.label) || this.workPlace.label };
+        }
+        return null;
+    }
+
     swapJourneyEndpoints() {
         const input = document.getElementById('destination-input');
         const dest = input?.value.trim() || '';
         if (!dest) { this._toggleOriginPicker(); return; }
 
         let nextOrigin = null;
+        const savedDest = this._resolveSavedPlaceByLabel(dest);
+        if (savedDest) nextOrigin = savedDest;
+        if (!nextOrigin && this._selectedDestination && JourneyGuidance.validJourneyCoordinates(this._selectedDestination)) {
+            nextOrigin = { lat: Number(this._selectedDestination.lat), lon: Number(this._selectedDestination.lon), label: this._selectedDestination.label || dest };
+        }
         const localCandidates = this.stationMatches(dest).filter(s => JourneyGuidance.validJourneyCoordinates(s));
-        if (this._selectedDestination?.id) {
+        if (!nextOrigin && this._selectedDestination?.id) {
             const byId = localCandidates.find(s => String(s.icsId || '') === String(this._selectedDestination.id) || String(s.id || '') === String(this._selectedDestination.id));
             if (byId) nextOrigin = { lat: byId.lat, lon: byId.lon, label: byId.name };
         }
@@ -5526,18 +5574,18 @@ class PengeDash {
         let prevDestPlace = null;
         if (this.journeyOrigin === 'place' && this.selectedOrigin) {
             prevDestLabel = this.selectedOrigin.label;
-            if (JourneyGuidance.validJourneyCoordinates(this.selectedOrigin)) prevDestPlace = this.selectedOrigin;
+            if (JourneyGuidance.validJourneyCoordinates(this.selectedOrigin)) prevDestPlace = { lat: Number(this.selectedOrigin.lat), lon: Number(this.selectedOrigin.lon), label: this.selectedOrigin.label };
         } else if (this.journeyOrigin === 'home') {
             const home = this.savedHome || this.home || CONFIG.LOCATION;
             prevDestLabel = this.homeLabel();
-            if (JourneyGuidance.validJourneyCoordinates(home)) prevDestPlace = home;
+            if (JourneyGuidance.validJourneyCoordinates(home)) prevDestPlace = { lat: Number(home.lat), lon: Number(home.lon), label: prevDestLabel };
         } else if (this.journeyOrigin === 'here' && this.currentLocation && JourneyGuidance.validJourneyCoordinates(this.currentLocation)) {
             prevDestLabel = this._activeOriginLabel || 'Phone location';
-            prevDestPlace = this.currentLocation;
+            prevDestPlace = { lat: Number(this.currentLocation.lat), lon: Number(this.currentLocation.lon), label: prevDestLabel };
         } else if (this._lastJourneys?.[0]?.legs?.[0]?.departurePoint) {
             const dep = this._lastJourneys[0].legs[0].departurePoint;
             prevDestLabel = this._activeOriginLabel || dep.commonName || '';
-            if (JourneyGuidance.validJourneyCoordinates(dep)) prevDestPlace = dep;
+            if (JourneyGuidance.validJourneyCoordinates(dep)) prevDestPlace = { lat: Number(dep.lat), lon: Number(dep.lon), label: prevDestLabel };
         }
 
         if (!nextOrigin || !prevDestLabel) {
@@ -5546,11 +5594,16 @@ class PengeDash {
             return;
         }
 
-        this._selectJourneyOrigin(nextOrigin);
+        if (nextOrigin.isHome) {
+            this.selectedOrigin = null;
+            this.setJourneyOrigin('home');
+        } else {
+            this._selectJourneyOrigin(nextOrigin);
+        }
         if (input) input.value = prevDestLabel;
         const clearBtn = document.getElementById('destination-clear');
         if (clearBtn) clearBtn.style.display = 'flex';
-        this._selectedDestination = null;
+        this._selectedDestination = prevDestPlace ? { label: prevDestLabel, lat: prevDestPlace.lat, lon: prevDestPlace.lon } : null;
         this._toast && this._toast(`Swapped: ${nextOrigin.label} → ${prevDestLabel}`);
         this.planJourney(prevDestLabel, prevDestPlace ? { destPlace: prevDestPlace } : {});
     }
@@ -5741,11 +5794,11 @@ class PengeDash {
             'oxford circus': '1000173',
             'charing cross': '1000045',
             'stratford': '1000226',
-            'croydon': '1001106',
-            'east croydon': '1001106',
-            'bromley south': '1001046',
-            'clapham junction': '1001071',
-            'orpington': '1001219'
+            'croydon': '1001089',
+            'east croydon': '1001089',
+            'bromley south': '1001037',
+            'clapham junction': '1001069',
+            'orpington': '1001220'
         };
         if (builtinHubs[q]) return builtinHubs[q];
         const datasets = (globalThis.JourneyTubeNetwork || (typeof window !== 'undefined' ? window.JourneyTubeNetwork : null))?.datasets;
@@ -5791,7 +5844,7 @@ class PengeDash {
                 const indicator = document.createElement('div');
                 indicator.id = 'journey-updating-indicator';
                 indicator.className = 'empty-hint';
-                indicator.textContent = 'Updating routes… 🔄';
+                indicator.textContent = 'Updating routes…';
                 resultsContainer.prepend(indicator);
             }
             updateTime.textContent = 'Updating…';
@@ -5860,10 +5913,22 @@ class PengeDash {
             // station's name matches what was typed, route to its coordinates instead
             // of trusting that disambiguation at all.
             const knownStation = opts.destPlace ? null : this._resolveKnownLocalStation(destination);
-            const canonicalHubId = opts.destPlace ? null : this._resolveCanonicalLondonStation(destination);
-            const selected = this._selectedDestination?.label === destination ? this._selectedDestination.id : null;
-            const to = opts.destParameter ? encodeURIComponent(opts.destParameter) : selected ? encodeURIComponent(selected) : canonicalHubId ? encodeURIComponent(canonicalHubId) : opts.destPlace
-                ? (opts.destPlace.postcode ? opts.destPlace.postcode.replace(/\s/g, '') : `${opts.destPlace.lat},${opts.destPlace.lon}`)
+            const savedPlaceDest = opts.destPlace ? null : this._resolveSavedPlaceByLabel(destination);
+            const canonicalHubId = (opts.destPlace || savedPlaceDest) ? null : this._resolveCanonicalLondonStation(destination);
+            const selectedId = (this._selectedDestination?.label === destination && this._selectedDestination.id) ? this._selectedDestination.id : null;
+            const selectedCoords = (this._selectedDestination?.label === destination && JourneyGuidance.validJourneyCoordinates(this._selectedDestination))
+                ? `${this._selectedDestination.lat},${this._selectedDestination.lon}` : null;
+            const destPlaceTarget = opts.destPlace
+                ? (JourneyGuidance.validJourneyCoordinates(opts.destPlace)
+                    ? `${opts.destPlace.lat},${opts.destPlace.lon}`
+                    : (opts.destPlace.postcode ? opts.destPlace.postcode.replace(/\s/g, '') : encodeURIComponent(destination)))
+                : null;
+            const to = opts.destParameter ? encodeURIComponent(opts.destParameter)
+                : destPlaceTarget ? destPlaceTarget
+                : selectedId ? encodeURIComponent(selectedId)
+                : selectedCoords ? selectedCoords
+                : canonicalHubId ? encodeURIComponent(canonicalHubId)
+                : savedPlaceDest ? `${savedPlaceDest.lat},${savedPlaceDest.lon}`
                 : (knownStation ? `${knownStation.lat},${knownStation.lon}` : encodeURIComponent(destination));
 
             // Prevent accidental same-origin routing (e.g. Home (SE20) -> Home (SE20))
@@ -5948,7 +6013,9 @@ class PengeDash {
             if (data.journeys && data.journeys.length > 0) {
                 this.displayRouteOptions(data.journeys, destination);
                 updateTime.textContent = this.getTimeAgo(new Date());
-                (document.getElementById('journey-results-head') || resultsContainer).scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                if (!document.getElementById('filter-strip')?.classList.contains('open')) {
+                    (document.getElementById('journey-results-head') || resultsContainer).scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                }
             } else if (hadResults) {
                 // Keep the previous cards on screen — surface the failure without
                 // discarding results the person can still use.
@@ -5959,7 +6026,7 @@ class PengeDash {
             } else {
                 resultsContainer.innerHTML = `
                     <div class="journey-error">
-                        😕 Couldn't find a route to "${this.escapeHtml(destination)}".<br>
+                        Couldn't find a route to "${this.escapeHtml(destination)}".<br>
                         Try a more specific location or station name.
                     </div>
                 `;
@@ -6105,7 +6172,7 @@ class PengeDash {
 
         // Jump straight to the best routes (they render below the fold on a phone) —
         // skipped when re-rendering a restored/cached result set on boot.
-        if (!opts.fromCache) {
+        if (!opts.fromCache && !document.getElementById('filter-strip')?.classList.contains('open')) {
             const head = document.querySelector('#screen-plan .section-head') || container;
             head.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
@@ -6518,6 +6585,17 @@ class PengeDash {
         else this.map.setView(f.center, 14);
     }
 
+    _buildGpxDataUrl(journey, destination) {
+        const legs = typeof JourneyGuidance !== 'undefined' && typeof JourneyGuidance.journeyMapLegs === 'function'
+            ? JourneyGuidance.journeyMapLegs(journey) : [];
+        const pts = legs.flatMap(l => l.points || []).filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+        if (!pts.length) return '';
+        const name = String(destination || 'Journey Bike Route').replace(/[<>&"]/g, '');
+        const trkpts = pts.map(([lat, lon]) => `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"></trkpt>`).join('');
+        const xml = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Journey London Transit" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><trkseg>${trkpts}</trkseg></trk></gpx>`;
+        return `data:application/gpx+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+    }
+
     showJourneyDetail(journey, destination, { returnScreen = 'plan', originLabel } = {}) {
         const content = document.getElementById('journey-detail-content');
         if (!content) return;
@@ -6559,10 +6637,11 @@ class PengeDash {
         const isBikeRoute = !!journey.isCargoBike || legs.some(l => l.mode?.id === 'cycle');
         const gmapsBikeUrl = journey.cargoMeta?.gmapsUrl || (isBikeRoute && firstLeg?.departurePoint?.lat && lastLeg?.arrivalPoint?.lat
             ? `https://www.google.com/maps/dir/?api=1&origin=${firstLeg.departurePoint.lat},${firstLeg.departurePoint.lon}&destination=${lastLeg.arrivalPoint.lat},${lastLeg.arrivalPoint.lon}&travelmode=bicycling` : '');
+        const gpxHref = journey.cargoMeta?.gpxUrl || (isBikeRoute ? this._buildGpxDataUrl(journey, destination) : '');
         const cargoExportHtml = isBikeRoute
             ? `<div class="cargo-export-row">
-                ${journey.cargoMeta?.gpxUrl ? `<a class="cargo-export-btn primary" href="${this.escapeAttr(journey.cargoMeta.gpxUrl)}" download="journey-cargo-bike.gpx" rel="noopener">⬇ Download GPX (Beeline / Komoot)</a>` : ''}
-                ${gmapsBikeUrl ? `<a class="cargo-export-btn" href="${this.escapeAttr(gmapsBikeUrl)}" target="_blank" rel="noopener noreferrer">↗ Google Maps (Bike)</a>` : ''}
+                ${gpxHref ? `<a class="cargo-export-btn primary" href="${this.escapeAttr(gpxHref)}" download="journey-cargo-bike.gpx" rel="noopener">Download GPX (Beeline / Komoot)</a>` : ''}
+                ${gmapsBikeUrl ? `<a class="cargo-export-btn" href="${this.escapeAttr(gmapsBikeUrl)}" target="_blank" rel="noopener noreferrer">Google Maps (Bike) ↗</a>` : ''}
             </div>` : '';
 
         const shortStopLbl = s => String(s || '').replace(/\s+(Rail|Railway|Underground|Overground|DLR)\s+Station$/i, '').replace(/\s+Station$/i, '').trim();
@@ -6581,7 +6660,7 @@ class PengeDash {
                 items.push({ mode: m, label, toNm });
             });
             if (!items.length) return '';
-            return `<div class="jd-schematic${items.length >= 4 ? ' compact' : ''}" aria-hidden="true">
+            return `<div class="jd-schematic${items.length >= 3 ? ' compact' : ''}" aria-hidden="true">
                 <div class="jds-node-col"><span class="jds-lbl">${this.escapeHtml(pts[0] || fromLabel)}</span><span class="jds-dot"></span></div>
                 ${items.map(it => {
                     const isW = it.mode === 'walking';

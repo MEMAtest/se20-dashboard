@@ -361,7 +361,25 @@ input { font-family: inherit; }
    information, so we dim+badge rather than hide it. */
 .route-card.route-card--duration-match { box-shadow: 0 0 0 2px var(--amber) inset, var(--shadow); }
 .route-card.route-card--duration-miss { opacity: 0.6; }
+.route-card.route-card--duration-miss[hidden] { display: none !important; }
 .route-card.route-card--duration-miss .route-time .rt-num { color: var(--muted); }
+#journey-duration-summary {
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.duration-reset-btn {
+    border: 1.5px solid var(--blue);
+    background: var(--surface);
+    color: var(--blue);
+    font: 700 11px/1 var(--font-sans);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
 .route-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .route-time { display: flex; align-items: baseline; gap: 4px; }
 .route-time .rt-num { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }

@@ -401,3 +401,47 @@ test('Buses groups by route per stop with next-2 arrivals, Nearby respects Tube 
     // Verify CONFIG.NEARBY.maxBusStops is at least 10 so main stops aren't dropped
     assert.match(read('config.js'), /maxBusStops:\s*10/);
 });
+
+test('Canonical suburban icsIds, saved Home swap resolution, GPX fallback, and 3-leg compact schematic work', () => {
+    const context = {
+        document: { addEventListener() {} },
+        JourneyGuidance: require('../journey-guidance.js')
+    };
+    vm.runInNewContext(read('app.js') + '\nthis.App = PengeDash;', context);
+    const app = Object.create(context.App.prototype);
+
+    // Verified TfL suburban station ICS IDs
+    assert.equal(app._resolveCanonicalLondonStation('Croydon'), '1001089');
+    assert.equal(app._resolveCanonicalLondonStation('East Croydon'), '1001089');
+    assert.equal(app._resolveCanonicalLondonStation('Bromley South'), '1001037');
+    assert.equal(app._resolveCanonicalLondonStation('Orpington'), '1001220');
+    assert.equal(app._resolveCanonicalLondonStation('Clapham Junction'), '1001069');
+
+    // Home / saved place resolution for Swap & To field
+    app.savedHome = { label: 'Home (SE20)', postcode: 'SE20', lat: 51.405312, lon: -0.0566 };
+    app.homeLabel = () => 'Home (SE20)';
+    app.savedPlaces = [];
+    const homeResolved = app._resolveSavedPlaceByLabel('Home (SE20)');
+    assert.ok(homeResolved && homeResolved.isHome);
+    assert.equal(homeResolved.lat, 51.405312);
+    assert.equal(homeResolved.lon, -0.0566);
+
+    // Client-side GPX fallback produces valid GPX 1.1 data URL from TfL cycle leg geometry
+    const gpx = app._buildGpxDataUrl({
+        legs: [{
+            mode: { id: 'cycle' },
+            departurePoint: { lat: 51.4053, lon: -0.0566, commonName: 'Home' },
+            arrivalPoint: { lat: 51.5051, lon: -0.0209, commonName: 'Canary Wharf' },
+            path: { lineString: JSON.stringify([[51.4053, -0.0566], [51.45, -0.04], [51.5051, -0.0209]]) }
+        }]
+    }, 'Canary Wharf');
+    assert.match(gpx, /^data:application\/gpx\+xml;charset=utf-8,/);
+    const decoded = decodeURIComponent(gpx.split(',')[1]);
+    assert.match(decoded, /<gpx version="1\.1"/);
+    assert.match(decoded, /lat="51\.405300" lon="-0\.056600"/);
+
+    // 3-leg schematic applies compact class & no stray Updating routes emoji
+    const src = read('app.js');
+    assert.match(src, /jd-schematic\$\{items\.length >= 3 \? ' compact' : ''\}/);
+    assert.doesNotMatch(src, /Updating routes… 🔄/);
+});
